@@ -74,7 +74,7 @@ final class LayoutEditorViewModel {
         ZonePartitionEngine.interiorDividers(in: draft)
     }
 
-    static let defaultDisplays: [DisplayReference] = [
+    nonisolated static let defaultDisplays: [DisplayReference] = [
         .builtInPreview,
         DisplayReference(
             displayUUID: "preview-studio-display",
@@ -92,7 +92,7 @@ final class LayoutEditorViewModel {
         ),
     ]
 
-    static let previewApps: [AssignedApp] = [
+    nonisolated static let previewApps: [AssignedApp] = [
         AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
         AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor"),
         AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal"),
@@ -309,15 +309,88 @@ final class LayoutEditorViewModel {
         }
     }
 
-    func removeSelectedZone() {
-        guard let zoneID = selectedZone?.id else { return }
+    @discardableResult
+    func removeZone(id zoneID: String) -> Bool {
+        guard let removeIndex = draft.zones.firstIndex(where: { $0.id == zoneID }) else {
+            return false
+        }
+        let removedZone = draft.zones[removeIndex]
+        guard draft.zones.count > 1 else {
+            errorBanner = "Cannot remove the only remaining zone."
+            return false
+        }
+
+        let centerX = removedZone.rect.x + removedZone.rect.width * 0.5
+        let centerY = removedZone.rect.y + removedZone.rect.height * 0.5
+        let wasSelected = (selectedZone?.id == zoneID)
+
         if ZonePartitionEngine.removeZone(in: &draft, zoneID: zoneID) {
-            selectedZoneID = draft.zones.first?.id
+            if wasSelected || selectedZone == nil {
+                if let absorber = draft.zones.first(where: { z in
+                    z.rect.minX - 1e-4 <= centerX && centerX <= z.rect.maxX + 1e-4 &&
+                    z.rect.minY - 1e-4 <= centerY && centerY <= z.rect.maxY + 1e-4
+                }) {
+                    selectedZoneID = absorber.id
+                } else {
+                    let fallbackIndex = min(removeIndex, max(0, draft.zones.count - 1))
+                    selectedZoneID = draft.zones[fallbackIndex].id
+                }
+            }
             draft.updatedAt = Date()
             errorBanner = nil
+            statusBanner = "Deleted '\(removedZone.label)' — expanded neighbor to keep canvas gapless"
+            return true
         } else {
-            errorBanner = "Cannot remove the only remaining zone."
+            errorBanner = "Could not merge '\(removedZone.label)' with adjacent zones."
+            return false
         }
+    }
+
+    @discardableResult
+    func removeSelectedZone() -> Bool {
+        guard let zoneID = selectedZone?.id else { return false }
+        return removeZone(id: zoneID)
+    }
+
+    /// Handles a Delete / Backspace (`⌫`) or Forward Delete (`⌦`) key press inside the layout editor.
+    /// Ignores the key press when the user is actively editing a text field or when a modal/confirmation dialog is active,
+    /// so text editing and sheets behave normally.
+    @discardableResult
+    func handleDeleteKeyCommand(
+        isEditingTextField: Bool = false,
+        isModalPresented: Bool = false
+    ) -> Bool {
+        guard !isEditingTextField, !isModalPresented,
+              !isShowingDeleteConfirmation, !isShowingPreviewSheet,
+              pendingLayoutSwitchID == nil else {
+            return false
+        }
+        guard selectedZone != nil else {
+            return false
+        }
+        _ = removeSelectedZone()
+        return true
+    }
+
+    /// Returns `true` when `keyCode` / `charactersIgnoringModifiers` / `modifierFlags` represent a zone-delete key press
+    /// (`Delete` / `Backspace` `⌫`, `Forward Delete` `⌦`, or `⌘⌫`).
+    nonisolated static func isDeleteZoneKeyEvent(
+        keyCode: UInt16,
+        charactersIgnoringModifiers: String?,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
+        let relevantModifiers = modifierFlags.intersection([.command, .option, .control, .shift])
+        guard relevantModifiers.isEmpty || relevantModifiers == [.command] else {
+            return false
+        }
+        // Hardware keyCode 51 = Delete/Backspace (⌫), 117 = Forward Delete (⌦)
+        if keyCode == 51 || keyCode == 117 {
+            return true
+        }
+        guard let chars = charactersIgnoringModifiers, let scalar = chars.unicodeScalars.first else {
+            return false
+        }
+        return scalar.value == 0x7F || scalar.value == 0x08 || scalar.value == 0xF728
     }
 
     func applyPreset(_ preset: LayoutPreset) {

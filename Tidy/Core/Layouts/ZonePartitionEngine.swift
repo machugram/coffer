@@ -198,11 +198,11 @@ enum ZonePartitionEngine {
     }
 
     private static func tryExpandNeighbors(toFill target: NormalizedRect, in zones: [LayoutZone]) -> [LayoutZone]? {
-        // Try each of the 4 sides of `target`:
-        // 1) Neighbors on the left (`maxX == target.minX`) spanning `target.minY ... target.maxY`
-        // 2) Neighbors on the right (`minX == target.maxX`) spanning `target.minY ... target.maxY`
-        // 3) Neighbors on the top (`maxY == target.minY`) spanning `target.minX ... target.maxX`
-        // 4) Neighbors on the bottom (`minY == target.maxY`) spanning `target.minX ... target.maxX`
+        // 1) Try exact-span neighbors on each of the 4 sides of `target`.
+        // Prefer sides where a single neighbor shares the entire edge (direct split sibling)
+        // and where merging eliminates the split boundary (fewer remaining interior dividers / cleaner grid alignment).
+        var exactCandidates: [(neighborCount: Int, dividerCount: Int, zones: [LayoutZone])] = []
+
         for side in [ZoneEdge.left, .right, .top, .bottom] {
             var candidate = zones
             var matchedIndices: [Int] = []
@@ -267,9 +267,96 @@ enum ZonePartitionEngine {
             }
 
             if (try? LayoutValidator.validateZones(candidate)) != nil {
-                return candidate
+                let divCount = countDistinctInteriorBoundaries(in: candidate)
+                exactCandidates.append((matchedIndices.count, divCount, candidate))
             }
         }
+
+        if let bestExact = exactCandidates.min(by: { lhs, rhs in
+            if lhs.neighborCount != rhs.neighborCount {
+                return lhs.neighborCount < rhs.neighborCount
+            }
+            return lhs.dividerCount < rhs.dividerCount
+        }) {
+            return bestExact.zones
+        }
+
+        // 2) Fallback for overhanging T-junction or pinwheel layouts:
+        // Expand a neighbor that spans across `target` along `side` while trimming any perpendicular neighbor overlapping the overhang.
+        for side in [ZoneEdge.left, .right, .top, .bottom] {
+            for idx in zones.indices {
+                let n = zones[idx].rect
+                var candidate = zones
+
+                switch side {
+                case .left:
+                    guard abs(n.maxX - target.minX) <= 1e-4,
+                          n.minY <= target.minY + 1e-4,
+                          n.maxY >= target.maxY - 1e-4 else { continue }
+                    candidate[idx].rect.width = target.maxX - n.minX
+                    for otherIdx in candidate.indices where otherIdx != idx {
+                        var b = candidate[otherIdx].rect
+                        let overlapY = min(b.maxY, n.maxY) - max(b.minY, n.minY)
+                        if overlapY > 1e-4, abs(b.minX - target.minX) <= 1e-4, b.maxX - target.maxX >= minimumZoneDimension {
+                            let oldMaxX = b.maxX
+                            b.x = target.maxX
+                            b.width = oldMaxX - target.maxX
+                            candidate[otherIdx].rect = b
+                        }
+                    }
+                case .right:
+                    guard abs(n.minX - target.maxX) <= 1e-4,
+                          n.minY <= target.minY + 1e-4,
+                          n.maxY >= target.maxY - 1e-4 else { continue }
+                    let oldMaxX = n.maxX
+                    candidate[idx].rect.x = target.minX
+                    candidate[idx].rect.width = oldMaxX - target.minX
+                    for otherIdx in candidate.indices where otherIdx != idx {
+                        var b = candidate[otherIdx].rect
+                        let overlapY = min(b.maxY, n.maxY) - max(b.minY, n.minY)
+                        if overlapY > 1e-4, abs(b.maxX - target.maxX) <= 1e-4, target.minX - b.minX >= minimumZoneDimension {
+                            b.width = target.minX - b.minX
+                            candidate[otherIdx].rect = b
+                        }
+                    }
+                case .top:
+                    guard abs(n.maxY - target.minY) <= 1e-4,
+                          n.minX <= target.minX + 1e-4,
+                          n.maxX >= target.maxX - 1e-4 else { continue }
+                    candidate[idx].rect.height = target.maxY - n.minY
+                    for otherIdx in candidate.indices where otherIdx != idx {
+                        var b = candidate[otherIdx].rect
+                        let overlapX = min(b.maxX, n.maxX) - max(b.minX, n.minX)
+                        if overlapX > 1e-4, abs(b.minY - target.minY) <= 1e-4, b.maxY - target.maxY >= minimumZoneDimension {
+                            let oldMaxY = b.maxY
+                            b.y = target.maxY
+                            b.height = oldMaxY - target.maxY
+                            candidate[otherIdx].rect = b
+                        }
+                    }
+                case .bottom:
+                    guard abs(n.minY - target.maxY) <= 1e-4,
+                          n.minX <= target.minX + 1e-4,
+                          n.maxX >= target.maxX - 1e-4 else { continue }
+                    let oldMaxY = n.maxY
+                    candidate[idx].rect.y = target.minY
+                    candidate[idx].rect.height = oldMaxY - target.minY
+                    for otherIdx in candidate.indices where otherIdx != idx {
+                        var b = candidate[otherIdx].rect
+                        let overlapX = min(b.maxX, n.maxX) - max(b.minX, n.minX)
+                        if overlapX > 1e-4, abs(b.maxY - target.maxY) <= 1e-4, target.minY - b.minY >= minimumZoneDimension {
+                            b.height = target.minY - b.minY
+                            candidate[otherIdx].rect = b
+                        }
+                    }
+                }
+
+                if (try? LayoutValidator.validateZones(candidate)) != nil {
+                    return candidate
+                }
+            }
+        }
+
         return nil
     }
 
@@ -614,6 +701,22 @@ enum ZonePartitionEngine {
     }
 
     // MARK: - Private helpers
+
+    private static func countDistinctInteriorBoundaries(in zones: [LayoutZone]) -> Int {
+        var verticalXs: [Double] = []
+        var horizontalYs: [Double] = []
+        for zone in zones {
+            let rx = zone.rect.maxX
+            if rx > 1e-3, rx < 1.0 - 1e-3, !verticalXs.contains(where: { abs($0 - rx) <= 1e-3 }) {
+                verticalXs.append(rx)
+            }
+            let ry = zone.rect.maxY
+            if ry > 1e-3, ry < 1.0 - 1e-3, !horizontalYs.contains(where: { abs($0 - ry) <= 1e-3 }) {
+                horizontalYs.append(ry)
+            }
+        }
+        return verticalXs.count + horizontalYs.count
+    }
 
     private static func nextZoneID(existing: [LayoutZone]) -> String {
         let ids = Set(existing.map(\.id))

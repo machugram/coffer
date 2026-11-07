@@ -1,9 +1,10 @@
+import AppKit
 import SwiftUI
 
 /// Refined native macOS canvas-first layout editor (Phases 2–6):
 /// - Clean top bar: layout switcher, Regular/Work setup segmented control, per-setup screen selector, Capture, Screen Blocking
 /// - Dominant realistic display preview with menu-bar strip, interactive zone cards, and direct drag handles on shared interior dividers
-/// - Compact zone inspector bar (label, split L/R, split T/B, block zone, fine ±5% edge nudges, presets)
+/// - Compact zone inspector bar (label, split L/R, split T/B, delete zone via `⌫`, block zone, fine ±5% edge nudges, presets)
 /// - App assignment tray with drag-and-drop and click-to-assign
 /// - Footer with Undo last apply, Quick Picker, Export/Import/Config menu, Save (`⌘S`), and Review & Apply (`⌘↩`)
 struct LayoutEditorView: View {
@@ -13,8 +14,19 @@ struct LayoutEditorView: View {
     @State private var isShowingAddAppPopover = false
     @State private var customAppName = ""
     @State private var customAppBundleID = ""
+    @State private var keyDownMonitor: Any?
 
     private var editor: LayoutEditorViewModel { appState.editor }
+
+    private var isAnyModalOrPopoverPresented: Bool {
+        isShowingAddAppPopover ||
+        appState.activePreflightPlan != nil ||
+        appState.isShowingGuidedSetupSheet ||
+        appState.isShowingQuickPickerSheet ||
+        editor.isShowingDeleteConfirmation ||
+        editor.isShowingPreviewSheet ||
+        editor.pendingLayoutSwitchID != nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,6 +51,19 @@ struct LayoutEditorView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             appState.refreshEnvironmentState()
+            installKeyDownMonitorIfNeeded()
+            DispatchQueue.main.async {
+                resignTextFieldFocus()
+            }
+        }
+        .onDisappear {
+            removeKeyDownMonitor()
+        }
+        .onDeleteCommand {
+            _ = editor.handleDeleteKeyCommand(
+                isEditingTextField: Self.isEditingTextInput(in: NSApp.keyWindow),
+                isModalPresented: isAnyModalOrPopoverPresented
+            )
         }
         .onChange(of: editor.draft) { _, _ in
             appState.refreshPinnedScreenPreviewIfNeeded()
@@ -189,6 +214,9 @@ struct LayoutEditorView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 165)
+                    .onSubmit {
+                        resignTextFieldFocus()
+                    }
                 }
 
                 Divider()
@@ -515,89 +543,174 @@ struct LayoutEditorView: View {
 
         let widthPercent = Int(round(zone.rect.width * 100))
         let heightPercent = Int(round(zone.rect.height * 100))
+        let canDeleteZone = editor.draft.zones.count > 1
 
-        return Button {
-            editor.selectZone(id: zone.id)
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        zoneFillColor(
-                            isSelected: isSelected,
-                            isDropTarget: isDropTarget,
-                            hasApp: assignedApp != nil,
-                            isBlocked: zone.isScreenBlocked
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                resignTextFieldFocus()
+                editor.selectZone(id: zone.id)
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(
+                            zoneFillColor(
+                                isSelected: isSelected,
+                                isDropTarget: isDropTarget,
+                                hasApp: assignedApp != nil,
+                                isBlocked: zone.isScreenBlocked
+                            )
                         )
-                    )
 
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        zoneStrokeColor(isSelected: isSelected, isDropTarget: isDropTarget, isBlocked: zone.isScreenBlocked),
-                        lineWidth: (isSelected || isDropTarget) ? 2.5 : 1.0
-                    )
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            zoneStrokeColor(isSelected: isSelected, isDropTarget: isDropTarget, isBlocked: zone.isScreenBlocked),
+                            lineWidth: (isSelected || isDropTarget) ? 2.5 : 1.0
+                        )
 
-                VStack(spacing: 6) {
-                    // Zone header badge
-                    HStack(spacing: 4) {
-                        if zone.isScreenBlocked {
-                            Image(systemName: "eye.slash.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                        Text(zone.label)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(zone.isScreenBlocked ? .white : .primary)
-                            .lineLimit(1)
-                    }
-
-                    // Assigned app pill or instructions
-                    if zone.isScreenBlocked {
-                        Text("Privacy / Focus Shield")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.white.opacity(0.18)))
-                    } else if let assignedApp {
-                        let titleHint = editor.windowTitleHint(forZone: zone.id)
-                        HStack(spacing: 6) {
-                            if let icon = AppIconProvider.shared.icon(forBundleIdentifier: assignedApp.bundleIdentifier) {
-                                Image(nsImage: icon)
-                                    .resizable()
-                                    .frame(width: 15, height: 15)
-                            } else {
-                                Image(systemName: "macwindow")
+                    VStack(spacing: 6) {
+                        // Zone header badge
+                        HStack(spacing: 4) {
+                            if zone.isScreenBlocked {
+                                Image(systemName: "eye.slash.fill")
                                     .font(.caption2)
+                                    .foregroundStyle(.white.opacity(0.9))
                             }
-                            Text(titleHint.map { "\(assignedApp.displayName) · \"\($0)\"" } ?? assignedApp.displayName)
-                                .font(.caption.weight(.semibold))
+                            Text(zone.label)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(zone.isScreenBlocked ? .white : .primary)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.accentColor.opacity(0.22))
-                        )
-                        .draggable(assignedApp.bundleIdentifier)
-                    } else {
-                        Text(isSelected ? "Click an app below or drop here" : "Unassigned zone")
+
+                        // Assigned app pill or instructions
+                        if zone.isScreenBlocked {
+                            Text("Privacy / Focus Shield")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.white.opacity(0.18)))
+                        } else if let assignedApp {
+                            let titleHint = editor.windowTitleHint(forZone: zone.id)
+                            HStack(spacing: 6) {
+                                if let icon = AppIconProvider.shared.icon(forBundleIdentifier: assignedApp.bundleIdentifier) {
+                                    Image(nsImage: icon)
+                                        .resizable()
+                                        .frame(width: 15, height: 15)
+                                } else {
+                                    Image(systemName: "macwindow")
+                                        .font(.caption2)
+                                }
+                                Text(titleHint.map { "\(assignedApp.displayName) · \"\($0)\"" } ?? assignedApp.displayName)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.accentColor.opacity(0.22))
+                            )
+                            .draggable(assignedApp.bundleIdentifier)
+                        } else {
+                            Text(
+                                isSelected
+                                    ? (canDeleteZone ? "Click app below, drop here, or press ⌫ to delete" : "Click an app below or drop here")
+                                    : "Unassigned zone"
+                            )
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                    }
+                        }
 
-                    Text("\(widthPercent)% × \(heightPercent)%")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(zone.isScreenBlocked ? .white.opacity(0.70) : .secondary)
+                        Text("\(widthPercent)% × \(heightPercent)%")
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(zone.isScreenBlocked ? .white.opacity(0.70) : .secondary)
+                    }
+                    .padding(8)
                 }
-                .padding(8)
+                .frame(width: max(0, rect.width), height: max(0, rect.height))
+                .contentShape(Rectangle())
             }
-            .frame(width: max(0, rect.width), height: max(0, rect.height))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            if isSelected, canDeleteZone, rect.width >= 84, rect.height >= 52 {
+                Button {
+                    resignTextFieldFocus()
+                    _ = editor.removeZone(id: zone.id)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text("⌫")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .foregroundStyle(zone.isScreenBlocked ? Color.white.opacity(0.92) : Color.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(zone.isScreenBlocked ? Color.white.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.88))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5)
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(6)
+                .help("Delete '\(zone.label)' (Delete / ⌫) and expand adjacent neighbor")
+            }
         }
-        .buttonStyle(.plain)
+        .frame(width: max(0, rect.width), height: max(0, rect.height))
         .position(x: rect.midX, y: rect.midY)
+        .contextMenu {
+            Button {
+                resignTextFieldFocus()
+                editor.selectZone(id: zone.id)
+                editor.splitSelectedZone(axis: .vertical)
+            } label: {
+                Label("Split Left / Right", systemImage: "rectangle.split.2x1")
+            }
+
+            Button {
+                resignTextFieldFocus()
+                editor.selectZone(id: zone.id)
+                editor.splitSelectedZone(axis: .horizontal)
+            } label: {
+                Label("Split Top / Bottom", systemImage: "rectangle.split.1x2")
+            }
+
+            Button {
+                resignTextFieldFocus()
+                editor.selectZone(id: zone.id)
+                editor.toggleSelectedZoneScreenBlocked()
+            } label: {
+                Label(
+                    zone.isScreenBlocked ? "Unblock Zone" : "Shield Zone",
+                    systemImage: zone.isScreenBlocked ? "eye" : "eye.slash"
+                )
+            }
+
+            if assignedApp != nil {
+                Button {
+                    resignTextFieldFocus()
+                    editor.selectZone(id: zone.id)
+                    editor.clearAssignmentInSelectedZone()
+                } label: {
+                    Label("Clear Assigned App", systemImage: "xmark.circle")
+                }
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                resignTextFieldFocus()
+                _ = editor.removeZone(id: zone.id)
+            } label: {
+                Label("Delete Zone (⌫)", systemImage: "trash")
+            }
+            .disabled(!canDeleteZone)
+        }
         .dropDestination(for: String.self) { items, _ in
             guard let bundleID = items.first else { return false }
             return editor.handleDroppedBundleIdentifier(bundleID, onZone: zone.id)
@@ -614,7 +727,7 @@ struct LayoutEditorView: View {
             (zone.isScreenBlocked ? "screen blocked, " : "") +
             (assignedApp.map { "assigned to \($0.displayName)" } ?? "unassigned")
         )
-        .accessibilityHint("Click to select this zone for splitting, resizing, blocking, or assigning an app.")
+        .accessibilityHint("Click to select this zone for splitting, resizing, blocking, assigning an app, or pressing Delete to remove.")
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : [.isButton])
     }
 
@@ -735,11 +848,15 @@ struct LayoutEditorView: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.caption.weight(.medium))
                         .frame(width: 105)
+                        .onSubmit {
+                            resignTextFieldFocus()
+                        }
                     }
                 }
 
                 ControlGroup {
                     Button {
+                        resignTextFieldFocus()
                         editor.addZone()
                     } label: {
                         Label("Add", systemImage: "plus.rectangle")
@@ -747,6 +864,7 @@ struct LayoutEditorView: View {
                     .help("Split the selected zone along its longer side")
 
                     Button {
+                        resignTextFieldFocus()
                         editor.splitSelectedZone(axis: .vertical)
                     } label: {
                         Label("Split L/R", systemImage: "rectangle.split.2x1")
@@ -754,6 +872,7 @@ struct LayoutEditorView: View {
                     .disabled(editor.selectedZone == nil)
 
                     Button {
+                        resignTextFieldFocus()
                         editor.splitSelectedZone(axis: .horizontal)
                     } label: {
                         Label("Split T/B", systemImage: "rectangle.split.1x2")
@@ -761,12 +880,13 @@ struct LayoutEditorView: View {
                     .disabled(editor.selectedZone == nil)
 
                     Button(role: .destructive) {
+                        resignTextFieldFocus()
                         editor.removeSelectedZone()
                     } label: {
-                        Label("Merge", systemImage: "minus.rectangle")
+                        Label("Delete", systemImage: "trash")
                     }
                     .disabled(editor.draft.zones.count <= 1)
-                    .help("Remove selected zone and expand adjacent neighbor")
+                    .help("Delete selected zone (Delete / ⌫) and expand adjacent neighbor")
                 }
                 .controlSize(.small)
 
@@ -941,6 +1061,9 @@ struct LayoutEditorView: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.caption2)
                         .frame(width: 110)
+                        .onSubmit {
+                            resignTextFieldFocus()
+                        }
                         .help("Optional window title / repo substring hint to disambiguate multiple windows of the same app")
 
                         Text("Launch:")
@@ -956,6 +1079,9 @@ struct LayoutEditorView: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.caption2)
                         .frame(width: 115)
+                        .onSubmit {
+                            resignTextFieldFocus()
+                        }
                         .help("Optional folder path or URL opened when clicking 'Launch Missing Apps' in preflight")
                     }
 
@@ -1175,6 +1301,9 @@ struct LayoutEditorView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.caption.monospaced())
                 .frame(width: 96)
+                .onSubmit {
+                    resignTextFieldFocus()
+                }
                 .accessibilityLabel("Layout shortcut")
             }
 
@@ -1219,6 +1348,60 @@ struct LayoutEditorView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    // MARK: - Keyboard Focus & Delete-Zone Shortcut Handling
+
+    private func resignTextFieldFocus() {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
+    private static func isEditingTextInput(in window: NSWindow?) -> Bool {
+        guard let responder = window?.firstResponder else { return false }
+        return responder is NSText
+    }
+
+    private func installKeyDownMonitorIfNeeded() {
+        guard keyDownMonitor == nil else { return }
+        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard let window = event.window,
+                  window.isKeyWindow,
+                  window.attachedSheet == nil,
+                  !(window is NSPanel) else {
+                return event
+            }
+
+            let isEditingText = Self.isEditingTextInput(in: window)
+
+            // Allow Escape (keyCode 53) to exit an active text field back to the canvas so the next ⌫ deletes a zone.
+            if event.keyCode == 53, isEditingText, !isAnyModalOrPopoverPresented {
+                window.makeFirstResponder(nil)
+                return nil
+            }
+
+            guard LayoutEditorViewModel.isDeleteZoneKeyEvent(
+                keyCode: event.keyCode,
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                modifierFlags: event.modifierFlags
+            ) else {
+                return event
+            }
+
+            if editor.handleDeleteKeyCommand(
+                isEditingTextField: isEditingText,
+                isModalPresented: isAnyModalOrPopoverPresented
+            ) {
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeKeyDownMonitor() {
+        if let monitor = keyDownMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyDownMonitor = nil
+        }
     }
 }
 

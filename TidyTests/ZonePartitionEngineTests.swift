@@ -91,4 +91,122 @@ final class ZonePartitionEngineTests: XCTestCase {
         XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-bottom-right", in: layout), safari)
         XCTAssertNoThrow(try LayoutValidator.validate(layout))
     }
+
+    @MainActor
+    func testDeleteKeyCommandInLayoutEditorDeletesSelectedZoneAndSelectsExpandingNeighbor() throws {
+        let editor = LayoutEditorViewModel(
+            initialLayout: .starterThreeZone(),
+            displays: [.builtInPreview],
+            initialTrayApps: []
+        )
+        XCTAssertEqual(editor.draft.zones.count, 3)
+
+        // Select bottom-right zone and press Delete.
+        editor.selectZone(id: "zone-bottom-right")
+        XCTAssertTrue(editor.handleDeleteKeyCommand())
+        XCTAssertEqual(editor.draft.zones.count, 2)
+        // Top-right neighbor expanded to fill bottom-right and is now selected for seamless sequential editing.
+        XCTAssertEqual(editor.selectedZone?.id, "zone-top-right")
+        XCTAssertEqual(editor.selectedZone?.rect.height ?? 0, 1.0, accuracy: 1e-6)
+        XCTAssertNotNil(editor.statusBanner)
+        XCTAssertNil(editor.errorBanner)
+        XCTAssertNoThrow(try LayoutValidator.validate(editor.draft))
+
+        // Press Delete again to remove the right column; main zone expands to 100% width and becomes selected.
+        XCTAssertTrue(editor.handleDeleteKeyCommand())
+        XCTAssertEqual(editor.draft.zones.count, 1)
+        XCTAssertEqual(editor.selectedZone?.id, "zone-main")
+        XCTAssertEqual(editor.selectedZone?.rect.width ?? 0, 1.0, accuracy: 1e-6)
+        XCTAssertNoThrow(try LayoutValidator.validate(editor.draft))
+
+        // Pressing Delete on the last remaining zone consumes the shortcut cleanly and surfaces a clear error banner.
+        XCTAssertTrue(editor.handleDeleteKeyCommand())
+        XCTAssertEqual(editor.draft.zones.count, 1)
+        XCTAssertEqual(editor.errorBanner, "Cannot remove the only remaining zone.")
+    }
+
+    @MainActor
+    func testDeleteKeyCommandRespectsTextFieldEditingAndModalState() {
+        let editor = LayoutEditorViewModel(
+            initialLayout: .starterThreeZone(),
+            displays: [.builtInPreview],
+            initialTrayApps: []
+        )
+        editor.selectZone(id: "zone-top-right")
+
+        // While typing in a TextField or showing a modal sheet/popover, Delete key must NOT delete the selected zone.
+        XCTAssertFalse(editor.handleDeleteKeyCommand(isEditingTextField: true))
+        XCTAssertEqual(editor.draft.zones.count, 3)
+
+        XCTAssertFalse(editor.handleDeleteKeyCommand(isModalPresented: true))
+        XCTAssertEqual(editor.draft.zones.count, 3)
+
+        // Verify hardware key recognition for Backspace (51), Forward Delete (117 + .function), and Cmd+Delete.
+        XCTAssertTrue(
+            LayoutEditorViewModel.isDeleteZoneKeyEvent(
+                keyCode: 51,
+                charactersIgnoringModifiers: "\u{7F}",
+                modifierFlags: []
+            )
+        )
+        XCTAssertTrue(
+            LayoutEditorViewModel.isDeleteZoneKeyEvent(
+                keyCode: 117,
+                charactersIgnoringModifiers: "\u{F728}",
+                modifierFlags: [.function]
+            )
+        )
+        XCTAssertTrue(
+            LayoutEditorViewModel.isDeleteZoneKeyEvent(
+                keyCode: 51,
+                charactersIgnoringModifiers: "\u{7F}",
+                modifierFlags: [.command]
+            )
+        )
+        // Option+Delete (word delete in text editing) and regular letter keys should not trigger zone deletion.
+        XCTAssertFalse(
+            LayoutEditorViewModel.isDeleteZoneKeyEvent(
+                keyCode: 51,
+                charactersIgnoringModifiers: "\u{7F}",
+                modifierFlags: [.option]
+            )
+        )
+        XCTAssertFalse(
+            LayoutEditorViewModel.isDeleteZoneKeyEvent(
+                keyCode: 0,
+                charactersIgnoringModifiers: "a",
+                modifierFlags: []
+            )
+        )
+    }
+
+    func testRemoveZonePrefersDirectSplitSiblingAndHandlesPinwheelOverhang() throws {
+        // 1) Start with 2x2 grid, split top-right vertically, then delete the left half of top-right.
+        // It should merge cleanly into its single right sibling rather than expanding both left-column zones.
+        var grid = SavedLayout.starterTwoColumn()
+        ZonePartitionEngine.applyPreset(.grid2x2, to: &grid)
+        let splitRightID = try XCTUnwrap(
+            ZonePartitionEngine.splitZone(in: &grid, zoneID: "zone-2", axis: .vertical, ratio: 0.5)
+        )
+        XCTAssertEqual(grid.zones.count, 5)
+        XCTAssertTrue(ZonePartitionEngine.removeZone(in: &grid, zoneID: "zone-2"))
+        XCTAssertEqual(grid.zones.count, 4)
+        let restoredTopRight = try XCTUnwrap(grid.zones.first(where: { $0.id == splitRightID }))
+        XCTAssertEqual(restoredTopRight.rect, NormalizedRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
+        XCTAssertNoThrow(try LayoutValidator.validate(grid))
+
+        // 2) Construct a 5-zone pinwheel layout where the center zone has overhanging neighbors on all 4 sides.
+        var pinwheel = SavedLayout.starterTwoColumn()
+        pinwheel.zones = [
+            LayoutZone(id: "top", label: "Top", order: 0, rect: NormalizedRect(x: 0.0, y: 0.0, width: 0.7, height: 0.3)),
+            LayoutZone(id: "right", label: "Right", order: 1, rect: NormalizedRect(x: 0.7, y: 0.0, width: 0.3, height: 0.7)),
+            LayoutZone(id: "bottom", label: "Bottom", order: 2, rect: NormalizedRect(x: 0.3, y: 0.7, width: 0.7, height: 0.3)),
+            LayoutZone(id: "left", label: "Left", order: 3, rect: NormalizedRect(x: 0.0, y: 0.3, width: 0.3, height: 0.7)),
+            LayoutZone(id: "center", label: "Center", order: 4, rect: NormalizedRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4)),
+        ]
+        XCTAssertNoThrow(try LayoutValidator.validate(pinwheel))
+        XCTAssertTrue(ZonePartitionEngine.removeZone(in: &pinwheel, zoneID: "center"))
+        XCTAssertEqual(pinwheel.zones.count, 4)
+        XCTAssertNoThrow(try LayoutValidator.validate(pinwheel))
+    }
 }
