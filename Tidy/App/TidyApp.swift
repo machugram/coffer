@@ -38,9 +38,9 @@ final class TidyAppDelegate: NSObject, NSApplicationDelegate {
 
 enum EditorWindow {
     static let id = "tidy.layoutEditor"
-    /// PRD target: about 520 × 560 content area for real canvas work.
-    static let minWidth: CGFloat = 520
-    static let minHeight: CGFloat = 560
-    static let idealWidth: CGFloat = 560
-    static let idealHeight: CGFloat = 600
+    /// PRD target: generous canvas-first editor surface.
+    static let minWidth: CGFloat = 680
+    static let minHeight: CGFloat = 580
+    static let idealWidth: CGFloat = 760
+    static let idealHeight: CGFloat = 640
 }

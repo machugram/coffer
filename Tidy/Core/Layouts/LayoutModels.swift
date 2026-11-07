@@ -325,21 +325,25 @@ struct TidyPreferences: Codable, Equatable, Hashable, Sendable {
     var launchAtLogin: Bool = false
     /// Active setup profile (`regular` vs `work`), persisted in `config.json` with a default for backward compatibility.
     var activeSetupProfile: SetupProfile = .regular
+    var hasCompletedGuidedOnboarding: Bool = true
 
     init(
         softFocusByDefault: Bool = true,
         launchAtLogin: Bool = false,
-        activeSetupProfile: SetupProfile = .regular
+        activeSetupProfile: SetupProfile = .regular,
+        hasCompletedGuidedOnboarding: Bool = true
     ) {
         self.softFocusByDefault = softFocusByDefault
         self.launchAtLogin = launchAtLogin
         self.activeSetupProfile = activeSetupProfile
+        self.hasCompletedGuidedOnboarding = hasCompletedGuidedOnboarding
     }
 
     private enum CodingKeys: String, CodingKey {
         case softFocusByDefault
         case launchAtLogin
         case activeSetupProfile
+        case hasCompletedGuidedOnboarding
     }
 
     init(from decoder: Decoder) throws {
@@ -347,6 +351,7 @@ struct TidyPreferences: Codable, Equatable, Hashable, Sendable {
         self.softFocusByDefault = try container.decodeIfPresent(Bool.self, forKey: .softFocusByDefault) ?? true
         self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         self.activeSetupProfile = try container.decodeIfPresent(SetupProfile.self, forKey: .activeSetupProfile) ?? .regular
+        self.hasCompletedGuidedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedGuidedOnboarding) ?? true
     }
 }
 

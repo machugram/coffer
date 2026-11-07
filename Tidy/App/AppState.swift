@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
-/// Single source of truth for app shell + `~/.config/tidy/` library state + canvas editor + Accessibility adapter + Screen Blocking.
+/// Single source of truth for app shell, `~/.config/tidy/` library, canvas editor,
+/// Accessibility window adapter, Screen Blocking, apply preflight, single-step Undo, and guided setup.
 @MainActor
 @Observable
 final class AppState {
@@ -30,6 +32,11 @@ final class AppState {
     var isEditorOpen = false
     var isAccessibilityTrusted = false
     var isScreenBlockingActive = false
+    var isShowingQuickPickerSheet = false
+    var isShowingGuidedSetupSheet = false
+    var activePreflightPlan: LayoutApplyPreflightPlan?
+    var lastUndoTransaction: LayoutUndoTransaction?
+
     var selectedLayoutID: String?
     var selectedQuickActionMessage: String?
     var configDiagnosticMessage: String?
@@ -37,6 +44,10 @@ final class AppState {
     var activeSetupProfile: SetupProfile {
         get { editor.activeSetupProfile }
         set { setActiveSetupProfile(newValue) }
+    }
+
+    var canUndoLastApply: Bool {
+        lastUndoTransaction != nil
     }
 
     var isEditorDirty: Bool { editor.hasUnsavedChanges }
@@ -137,7 +148,45 @@ final class AppState {
         }
     }
 
-    // MARK: - Quick placements (Phase 3 real window moves)
+    // MARK: - Guided first-run setup (Phase 6)
+
+    func openGuidedSetup() {
+        isShowingGuidedSetupSheet = true
+    }
+
+    func completeGuidedOnboarding() {
+        var prefs = library.config.preferences
+        prefs.hasCompletedGuidedOnboarding = true
+        if let updated = try? configStore.savePreferences(prefs, in: library) {
+            library = updated
+        }
+    }
+
+    func createGuidedStarterLayout(name: String, preset: LayoutPreset) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmed.isEmpty ? nextStarterLayoutName() : trimmed
+        let display = editor.currentSetupDisplay
+        var layout = SavedLayout.starterThreeZone(name: finalName, display: display)
+        ZonePartitionEngine.applyPreset(preset, to: &layout)
+        layout.setTargetDisplay(display, for: activeSetupProfile)
+
+        // Pre-assign up to 3 running apps from the tray if available.
+        for (idx, zone) in layout.zones.enumerated() where idx < editor.trayApps.count {
+            ZonePartitionEngine.assignApp(editor.trayApps[idx], toZone: zone.id, in: &layout)
+        }
+
+        do {
+            library = try configStore.saveLayout(layout, in: library)
+            selectedLayoutID = layout.id
+            editor.loadLayout(layout)
+            editor.statusBanner = "Guided starter layout '\(layout.name)' ready — click Review & Apply when you're set."
+            completeGuidedOnboarding()
+        } catch {
+            editor.errorBanner = error.localizedDescription
+        }
+    }
+
+    // MARK: - Quick placements (Phase 3 / Phase 5)
 
     @discardableResult
     func performQuickPlacement(_ placement: QuickPlacement) -> WindowMoveOutcome {
@@ -176,6 +225,139 @@ final class AppState {
         return outcome
     }
 
+    // MARK: - Phase 4: Apply preflight, confirmation, and single-step Undo
+
+    func beginApplyPreflightForCurrentDraft() {
+        if editor.hasUnsavedChanges {
+            guard saveCurrentDraft() else { return }
+        }
+        beginApplyPreflight(for: editor.draft)
+    }
+
+    func beginApplyPreflight(for layout: SavedLayout) {
+        refreshPermissionStatus()
+        guard isAccessibilityTrusted else {
+            let msg = WindowMoveOutcome.permissionMissing.summaryText
+            editor.errorBanner = msg
+            selectedQuickActionMessage = msg
+            return
+        }
+
+        activePreflightPlan = LayoutApplyCoordinator.buildPreflightPlan(
+            for: layout,
+            profile: activeSetupProfile,
+            defaultSoftFocus: library.config.preferences.softFocusByDefault,
+            windowManager: windowManager
+        )
+    }
+
+    func updatePreflightFallbackDisplay(_ display: ConnectedDisplay) {
+        guard var current = activePreflightPlan else { return }
+        var selections: [String: String] = [:]
+        for item in current.items {
+            if case .ambiguous(_, _, let selectedID, _) = item.status, let selectedID {
+                selections[item.zone.id] = selectedID
+            }
+        }
+        var rebuilt = LayoutApplyCoordinator.buildPreflightPlan(
+            for: current.layout,
+            profile: current.profile,
+            defaultSoftFocus: current.softFocusEnabled,
+            windowManager: windowManager,
+            selectedFallbackDisplay: display,
+            ambiguousSelectionsByZoneID: selections
+        )
+        rebuilt.rememberFallbackChoice = current.rememberFallbackChoice
+        activePreflightPlan = rebuilt
+    }
+
+    func setPreflightRememberFallback(_ remember: Bool) {
+        activePreflightPlan?.rememberFallbackChoice = remember
+    }
+
+    func setPreflightSoftFocus(_ enabled: Bool) {
+        activePreflightPlan?.softFocusEnabled = enabled
+    }
+
+    func selectAmbiguousWindowInPreflight(zoneID: String, windowID: String?) {
+        guard var plan = activePreflightPlan,
+              let idx = plan.items.firstIndex(where: { $0.zone.id == zoneID }),
+              case .ambiguous(let app, let candidates, _, let rect) = plan.items[idx].status else {
+            return
+        }
+        plan.items[idx].status = .ambiguous(
+            app: app,
+            candidates: candidates,
+            selectedWindowID: windowID,
+            targetFrame: rect
+        )
+        activePreflightPlan = plan
+    }
+
+    func cancelApplyPreflight() {
+        activePreflightPlan = nil
+    }
+
+    @discardableResult
+    func confirmAndExecutePreflight() -> LayoutApplyExecutionReport? {
+        guard let plan = activePreflightPlan else { return nil }
+        activePreflightPlan = nil
+
+        // Persist remembered display fallback if the target display was disconnected and the user asked to remember it.
+        if plan.resolvedDisplay == nil,
+           plan.rememberFallbackChoice,
+           let chosen = plan.userSelectedFallbackDisplay {
+            var updatedLayout = plan.layout
+            updatedLayout.setRememberedFallback(chosen.reference, for: plan.profile)
+            updatedLayout.updatedAt = Date()
+            if let nextLib = try? configStore.saveLayout(updatedLayout, in: library) {
+                library = nextLib
+                if selectedLayoutID == updatedLayout.id {
+                    editor.loadLayout(updatedLayout)
+                }
+            }
+        }
+
+        let report = LayoutApplyCoordinator.executeConfirmedPlan(plan, windowManager: windowManager)
+        if let undo = report.undoTransaction {
+            lastUndoTransaction = undo
+        }
+
+        // If the layout has Screen Blocking configured (`blockOtherDisplays` or blocked zones), activate it too.
+        if plan.layout.effectiveScreenBlocking.blockOtherDisplays || !plan.layout.blockedZones.isEmpty {
+            let regions = ScreenBlockPlanner.plannedRegions(
+                for: plan.layout,
+                profile: plan.profile,
+                connectedDisplays: windowManager.connectedDisplays()
+            )
+            if !regions.isEmpty {
+                screenBlocker.activate(regions: regions) { [weak self] in
+                    self?.deactivateScreenBlocking()
+                }
+                isScreenBlockingActive = screenBlocker.isBlockingActive
+            }
+        }
+
+        selectedQuickActionMessage = report.summaryBanner
+        if report.failedOutcomes.isEmpty {
+            editor.statusBanner = report.summaryBanner
+            editor.errorBanner = nil
+        } else {
+            editor.errorBanner = report.summaryBanner
+        }
+        return report
+    }
+
+    @discardableResult
+    func undoLastLayoutApplication() -> LayoutUndoExecutionReport? {
+        guard let transaction = lastUndoTransaction else { return nil }
+        let report = LayoutApplyCoordinator.executeUndo(transaction, windowManager: windowManager)
+        lastUndoTransaction = nil
+        selectedQuickActionMessage = report.summaryBanner
+        editor.statusBanner = report.summaryBanner
+        return report
+    }
+
     // MARK: - Capture from screen
 
     func captureCurrentScreenIntoDraft() {
@@ -209,7 +391,6 @@ final class AppState {
             return
         }
 
-        // Keep updating the currently selected layout ID if the user prefers, or create a new layout ID if name is new.
         captured.id = UUID().uuidString.lowercased()
         editor.loadCapturedDraft(captured)
     }
@@ -250,6 +431,58 @@ final class AppState {
         let summary = "Screen Blocking turned off."
         editor.statusBanner = summary
         selectedQuickActionMessage = summary
+    }
+
+    // MARK: - Export / Import / Reveal Config (Phase 6)
+
+    func revealConfigFolderInFinder() {
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: configRootURL.path)
+    }
+
+    func exportCurrentLayoutInteractive() {
+        do {
+            let data = try configStore.encodeExportedLayout(editor.draft)
+            let panel = NSSavePanel()
+            panel.title = "Export Tidy Layout"
+            panel.nameFieldStringValue = "\(editor.draft.name).tidy.json"
+            panel.allowedContentTypes = [.json]
+            if panel.runModal() == .OK, let url = panel.url {
+                try data.write(to: url, options: [.atomic])
+                editor.statusBanner = "Exported '\(editor.draft.name)' to \(url.lastPathComponent)"
+            }
+        } catch {
+            editor.errorBanner = error.localizedDescription
+        }
+    }
+
+    func importLayoutInteractive() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Tidy Layout"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let beforeIDs = Set(library.layouts.map(\.id))
+            do {
+                library = try configStore.importExportedLayout(from: data, in: library)
+            } catch ConfigStoreError.invalidImportNameCollision(let collidingName) {
+                let fallbackName = nextImportedName(base: collidingName)
+                library = try configStore.importExportedLayout(
+                    from: data,
+                    overrideName: fallbackName,
+                    in: library
+                )
+            }
+            if let imported = library.layouts.first(where: { !beforeIDs.contains($0.id) }) {
+                selectedLayoutID = imported.id
+                editor.loadLayout(imported)
+                editor.statusBanner = "Imported '\(imported.name)' into ~/.config/tidy"
+            }
+        } catch {
+            editor.errorBanner = "Import failed: \(error.localizedDescription)"
+        }
     }
 
     // MARK: - Layout selection & library persistence
@@ -340,8 +573,30 @@ final class AppState {
 
     @discardableResult
     func saveCurrentDraft() -> Bool {
+        var toSave = editor.draft
+
+        // Validate shortcut chord before persisting if one is set.
+        if let shortcut = toSave.shortcut {
+            let existingBindings: [(owner: String, chord: String)] = [
+                ("Toggle Editor", library.config.shortcuts.toggleEditor.chord),
+            ] + library.layouts
+                .filter { $0.id != toSave.id }
+                .compactMap { layout in
+                    layout.shortcut.map { (layout.name, $0.chord) }
+                }
+
+            if let problem = ShortcutValidator.validate(
+                chord: shortcut.chord,
+                ownerName: toSave.name,
+                existingBindings: existingBindings
+            ) {
+                editor.errorBanner = problem.localizedDescription
+                return false
+            }
+            toSave.shortcut = KeyboardShortcutBinding(chord: ShortcutValidator.normalize(shortcut.chord))
+        }
+
         do {
-            var toSave = editor.draft
             toSave.updatedAt = Date()
             library = try configStore.saveLayout(toSave, in: library)
             selectedLayoutID = toSave.id
@@ -408,5 +663,18 @@ final class AppState {
             n += 1
         }
         return "\(base) \(n)"
+    }
+
+    private func nextImportedName(base: String) -> String {
+        let existing = Set(library.layouts.map { $0.name.lowercased() })
+        let candidate = "\(base) Imported"
+        if !existing.contains(candidate.lowercased()) {
+            return candidate
+        }
+        var n = 2
+        while existing.contains("\(base) Imported \(n)".lowercased()) {
+            n += 1
+        }
+        return "\(base) Imported \(n)"
     }
 }

@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Canvas-first layout editor with:
-/// - Regular vs Work setup profile screen routing
-/// - Capture from screen (snapshots live windows into a gapless editable draft)
-/// - Screen Blocking (per-zone shield + secondary-display shield)
-/// - Gapless zone tools + drag/click app assignment + `~/.config/tidy` persistence
+/// Refined native macOS canvas-first layout editor (Phases 2–6):
+/// - Clean top bar: layout switcher, Regular/Work setup segmented control, per-setup screen selector, Capture, Screen Blocking
+/// - Dominant realistic display preview with menu-bar strip, interactive zone cards, and direct drag handles on shared interior dividers
+/// - Compact zone inspector bar (label, split L/R, split T/B, block zone, fine ±5% edge nudges, presets)
+/// - App assignment tray with drag-and-drop and click-to-assign
+/// - Footer with Undo last apply, Quick Picker, Export/Import/Config menu, Save (`⌘S`), and Review & Apply (`⌘↩`)
 struct LayoutEditorView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -28,13 +29,13 @@ struct LayoutEditorView: View {
             Divider()
             displayCanvasSection
             Divider()
-            zoneToolbar
+            zoneInspectorBar
             Divider()
             assignmentTraySection
             Divider()
             footerBar
         }
-        .background(.background)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             appState.refreshEnvironmentState()
         }
@@ -73,115 +74,166 @@ struct LayoutEditorView: View {
         } message: {
             Text("Save your edits to ~/.config/tidy before switching layouts, or discard them.")
         }
+        .sheet(
+            isPresented: Binding(
+                get: { appState.activePreflightPlan != nil },
+                set: { if !$0 { appState.cancelApplyPreflight() } }
+            )
+        ) {
+            ApplyPreflightSheetView()
+                .environment(appState)
+        }
+        .sheet(isPresented: Bindable(appState).isShowingGuidedSetupSheet) {
+            GuidedSetupSheetView()
+                .environment(appState)
+        }
+        .sheet(isPresented: Bindable(appState).isShowingQuickPickerSheet) {
+            QuickPlacementPickerSheetView()
+                .environment(appState)
+        }
         .sheet(isPresented: Bindable(editor).isShowingPreviewSheet) {
-            LayoutPreviewSheet(layout: editor.draft, activeProfile: appState.activeSetupProfile)
+            LayoutSummarySheet(layout: editor.draft, activeProfile: appState.activeSetupProfile)
         }
     }
 
-    // MARK: - Header (Saved layouts, Regular vs Work setup, Target screen, Capture, Screen Blocking)
+    // MARK: - Top Header Bar
 
     private var headerBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
+            // Row 1: Saved layout selector + library actions + Capture + Screen Blocking
             HStack(spacing: 8) {
-                Picker(
-                    "Saved layout",
-                    selection: Binding(
-                        get: { appState.selectedLayoutID ?? editor.draft.id },
-                        set: { appState.selectLayout(id: $0) }
-                    )
-                ) {
-                    ForEach(appState.layouts) { layout in
-                        Text(layout.name).tag(layout.id)
+                HStack(spacing: 6) {
+                    Image(systemName: "rectangle.3.group.fill")
+                        .foregroundStyle(Color.accentColor)
+                    Picker(
+                        "Workspace",
+                        selection: Binding(
+                            get: { appState.selectedLayoutID ?? editor.draft.id },
+                            set: { appState.selectLayout(id: $0) }
+                        )
+                    ) {
+                        ForEach(appState.layouts) { layout in
+                            Text(layout.name).tag(layout.id)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 155)
                 }
-                .labelsHidden()
-                .frame(width: 145)
-                .help("Switch saved layout")
 
-                Button("New") {
-                    appState.createNewStarterLayout()
+                ControlGroup {
+                    Button {
+                        appState.createNewStarterLayout()
+                    } label: {
+                        Label("New", systemImage: "plus")
+                    }
+                    .help("New starter layout")
+
+                    Button {
+                        appState.duplicateSelectedLayout()
+                    } label: {
+                        Label("Duplicate", systemImage: "plus.square.on.square")
+                    }
+                    .help("Duplicate layout")
+
+                    Button(role: .destructive) {
+                        editor.isShowingDeleteConfirmation = true
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    .help("Delete layout")
                 }
-                .help("Create a new starter layout")
-
-                Button("Duplicate") {
-                    appState.duplicateSelectedLayout()
-                }
-                .help("Duplicate current layout")
-
-                Button("Delete", role: .destructive) {
-                    editor.isShowingDeleteConfirmation = true
-                }
-                .help("Delete current layout")
-
-                Spacer()
+                .controlSize(.small)
 
                 unsavedStatusBadge
+
+                Spacer()
 
                 Button {
                     appState.captureCurrentScreenIntoDraft()
                 } label: {
-                    Label("Capture screen", systemImage: "camera.viewfinder")
+                    Label("Capture Screen", systemImage: "camera.viewfinder")
                 }
-                .help("Snapshot open windows on the target screen into a gapless editable draft")
+                .controlSize(.small)
+                .help("Snapshot the open windows on the target display into a gapless editable draft")
 
                 Button {
                     appState.toggleScreenBlocking()
                 } label: {
                     Label(
-                        appState.isScreenBlockingActive ? "Unblock" : "Block screen",
+                        appState.isScreenBlockingActive ? "Unblock Screen" : "Block Screen",
                         systemImage: appState.isScreenBlockingActive ? "eye.fill" : "eye.slash.fill"
                     )
                 }
-                .help("Shield blocked zones and/or other screens during focus or screen sharing")
+                .controlSize(.small)
+                .tint(appState.isScreenBlockingActive ? .orange : nil)
+                .help("Raise or dismiss the dark privacy/focus shield on blocked zones and non-target displays")
             }
 
-            HStack(spacing: 10) {
-                TextField(
-                    "Layout name",
-                    text: Binding(
-                        get: { editor.draft.name },
-                        set: { editor.updateLayoutName($0) }
+            // Row 2: Editable layout name + Regular/Work setup profile + target screen for that setup + Block other screens
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Text("Name")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        "Workspace name",
+                        text: Binding(
+                            get: { editor.draft.name },
+                            set: { editor.updateLayoutName($0) }
+                        )
                     )
-                )
-                .textFieldStyle(.roundedBorder)
-                .font(.headline)
-                .frame(maxWidth: 170)
-                .accessibilityLabel("Layout name")
-
-                Picker(
-                    "Setup profile",
-                    selection: Binding(
-                        get: { appState.activeSetupProfile },
-                        set: { appState.setActiveSetupProfile($0) }
-                    )
-                ) {
-                    ForEach(SetupProfile.allCases) { profile in
-                        Label(profile.shortTitle, systemImage: profile.systemImage)
-                            .tag(profile)
-                    }
+                    .textFieldStyle(.roundedBorder)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 165)
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 155)
-                .help("Choose whether you are assigning the screen for your Regular or Work setup")
 
-                Picker(
-                    "Screen for \(appState.activeSetupProfile.shortTitle)",
-                    selection: Binding(
-                        get: { editor.currentSetupDisplay },
-                        set: { editor.updateTargetDisplayForActiveProfile($0) }
-                    )
-                ) {
-                    ForEach(editor.availableDisplays, id: \.self) { display in
-                        Text("\(display.localizedName) (\(display.pixelWidth)×\(display.pixelHeight))")
-                            .tag(display)
+                Divider()
+                    .frame(height: 16)
+
+                HStack(spacing: 6) {
+                    Text("Setup")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker(
+                        "Setup profile",
+                        selection: Binding(
+                            get: { appState.activeSetupProfile },
+                            set: { appState.setActiveSetupProfile($0) }
+                        )
+                    ) {
+                        ForEach(SetupProfile.allCases) { profile in
+                            Text(profile.shortTitle).tag(profile)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 140)
                 }
-                .frame(maxWidth: 230)
-                .accessibilityLabel("Target display for \(appState.activeSetupProfile.title)")
-                .help("Target display when in \(appState.activeSetupProfile.title)")
+
+                HStack(spacing: 6) {
+                    Image(systemName: appState.activeSetupProfile.systemImage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker(
+                        "Screen",
+                        selection: Binding(
+                            get: { editor.currentSetupDisplay },
+                            set: { editor.updateTargetDisplayForActiveProfile($0) }
+                        )
+                    ) {
+                        ForEach(editor.availableDisplays, id: \.self) { display in
+                            Text("\(display.localizedName) (\(display.pixelWidth)×\(display.pixelHeight))")
+                                .tag(display)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 225)
+                }
+
+                Spacer()
 
                 Toggle(
-                    "Block other screens",
+                    "Shield other displays",
                     isOn: Binding(
                         get: { editor.draft.effectiveScreenBlocking.blockOtherDisplays },
                         set: { editor.setBlockOtherDisplays($0) }
@@ -189,87 +241,124 @@ struct LayoutEditorView: View {
                 )
                 .toggleStyle(.checkbox)
                 .font(.caption)
-                .help("When Screen Blocking is active, black out connected displays other than the target screen")
-
-                Spacer()
+                .help("Black out non-target monitors when Screen Blocking or this layout is applied")
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(Color(nsColor: .controlBackgroundColor))
     }
 
     private var unsavedStatusBadge: some View {
         HStack(spacing: 5) {
             Circle()
                 .fill(editor.hasUnsavedChanges ? Color.orange : Color.green)
-                .frame(width: 7, height: 7)
-            Text(editor.hasUnsavedChanges ? "Unsaved" : "Saved")
-                .font(.caption.weight(.medium))
+                .frame(width: 6, height: 6)
+            Text(editor.hasUnsavedChanges ? "Edited" : "Saved")
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(editor.hasUnsavedChanges ? .primary : .secondary)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(
             Capsule(style: .continuous)
-                .fill(editor.hasUnsavedChanges ? Color.orange.opacity(0.14) : Color.primary.opacity(0.06))
+                .fill(editor.hasUnsavedChanges ? Color.orange.opacity(0.15) : Color.primary.opacity(0.06))
         )
-        .accessibilityLabel(editor.hasUnsavedChanges ? "Unsaved changes" : "All changes saved")
     }
 
     @ViewBuilder
     private var banners: some View {
         if let diag = appState.configDiagnosticMessage {
-            bannerRow(text: diag, tint: .orange, onDismiss: { appState.configDiagnosticMessage = nil })
+            bannerRow(text: diag, icon: "exclamationmark.triangle.fill", tint: .orange) {
+                appState.configDiagnosticMessage = nil
+            }
         }
         if let err = editor.errorBanner {
-            bannerRow(text: err, tint: .red, onDismiss: { editor.errorBanner = nil })
+            bannerRow(text: err, icon: "xmark.octagon.fill", tint: .red) {
+                editor.errorBanner = nil
+            }
         } else if let status = editor.statusBanner {
-            bannerRow(text: status, tint: .accentColor, onDismiss: { editor.statusBanner = nil })
+            bannerRow(text: status, icon: "checkmark.circle.fill", tint: .accentColor) {
+                editor.statusBanner = nil
+            }
         }
     }
 
-    private func bannerRow(text: String, tint: Color, onDismiss: @escaping () -> Void) -> some View {
+    private func bannerRow(text: String, icon: String, tint: Color, onDismiss: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Text(text)
+            Image(systemName: icon)
                 .font(.caption)
                 .foregroundStyle(tint)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Dismiss") {
+            Button {
                 onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(tint.opacity(0.08))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(tint.opacity(0.10))
     }
 
-    // MARK: - Dominant display canvas
+    // MARK: - Dominant Display Canvas
 
     private var displayCanvasSection: some View {
         GeometryReader { outer in
-            let aspect = displayAspectRatio(for: editor.currentSetupDisplay)
-            let canvasSize = fittedCanvasSize(in: outer.size, aspectRatio: aspect)
+            let display = editor.currentSetupDisplay
+            let aspect = displayAspectRatio(for: display)
+            let bezelSize = fittedCanvasSize(in: outer.size, aspectRatio: aspect)
+            let menuBarHeight: CGFloat = 18
+            let usableSize = CGSize(width: bezelSize.width, height: max(80, bezelSize.height - menuBarHeight))
 
             ZStack {
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(0.04))
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
-
-                    ForEach(editor.draft.zones) { zone in
-                        zoneCell(for: zone, in: canvasSize)
+                VStack(spacing: 0) {
+                    // Simulated macOS menu bar strip on the display preview
+                    HStack(spacing: 6) {
+                        Image(systemName: "apple.logo")
+                            .font(.system(size: 9))
+                        Text(display.localizedName)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("· \(appState.activeSetupProfile.title)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(display.pixelWidth)×\(display.pixelHeight)")
+                            .font(.system(size: 9).monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, 10)
+                    .frame(height: menuBarHeight)
+                    .background(Color.primary.opacity(0.07))
+
+                    // Usable display area holding gapless zones
+                    ZStack(alignment: .topLeading) {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.03))
+
+                        ForEach(editor.draft.zones) { zone in
+                            zoneCell(for: zone, in: usableSize)
+                        }
+                    }
+                    .frame(width: usableSize.width, height: usableSize.height)
                 }
-                .frame(width: canvasSize.width, height: canvasSize.height)
+                .frame(width: bezelSize.width, height: bezelSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1.5)
+                )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(12)
-        .frame(minHeight: 230, maxHeight: .infinity)
+        .padding(16)
+        .frame(minHeight: 245, maxHeight: .infinity)
     }
 
     private func zoneCell(for zone: LayoutZone, in canvasSize: CGSize) -> some View {
@@ -282,7 +371,7 @@ struct LayoutEditorView: View {
             y: zone.rect.y * canvasSize.height,
             width: zone.rect.width * canvasSize.width,
             height: zone.rect.height * canvasSize.height
-        ).insetBy(dx: 3, dy: 3)
+        ).insetBy(dx: 4, dy: 4)
 
         let widthPercent = Int(round(zone.rect.width * 100))
         let heightPercent = Int(round(zone.rect.height * 100))
@@ -291,7 +380,7 @@ struct LayoutEditorView: View {
             editor.selectZone(id: zone.id)
         } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         zoneFillColor(
                             isSelected: isSelected,
@@ -301,18 +390,19 @@ struct LayoutEditorView: View {
                         )
                     )
 
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
                         zoneStrokeColor(isSelected: isSelected, isDropTarget: isDropTarget, isBlocked: zone.isScreenBlocked),
                         lineWidth: (isSelected || isDropTarget) ? 2.5 : 1.0
                     )
 
-                VStack(spacing: 5) {
+                VStack(spacing: 6) {
+                    // Zone header badge
                     HStack(spacing: 4) {
                         if zone.isScreenBlocked {
                             Image(systemName: "eye.slash.fill")
                                 .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.85))
+                                .foregroundStyle(.white.opacity(0.9))
                         }
                         Text(zone.label)
                             .font(.subheadline.weight(.semibold))
@@ -320,39 +410,40 @@ struct LayoutEditorView: View {
                             .lineLimit(1)
                     }
 
-                    Text("\(widthPercent)% × \(heightPercent)%")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(zone.isScreenBlocked ? .white.opacity(0.75) : .secondary)
-
+                    // Assigned app pill or instructions
                     if zone.isScreenBlocked {
-                        Text("Screen-blocked zone")
+                        Text("Privacy / Focus Shield")
                             .font(.caption2.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.white.opacity(0.16)))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.white.opacity(0.18)))
                     } else if let assignedApp {
-                        HStack(spacing: 4) {
-                            Image(systemName: "app.fill")
+                        HStack(spacing: 5) {
+                            Image(systemName: "macwindow")
                                 .font(.caption2)
                             Text(assignedApp.displayName)
-                                .font(.caption.weight(.medium))
+                                .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(Color.accentColor.opacity(0.20))
+                                .fill(Color.accentColor.opacity(0.22))
                         )
                     } else {
-                        Text(isSelected ? "Click an app below or drop here" : "Unassigned")
+                        Text(isSelected ? "Click an app below or drop here" : "Unassigned zone")
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+
+                    Text("\(widthPercent)% × \(heightPercent)%")
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(zone.isScreenBlocked ? .white.opacity(0.70) : .secondary)
                 }
-                .padding(6)
+                .padding(8)
             }
             .frame(width: max(0, rect.width), height: max(0, rect.height))
             .contentShape(Rectangle())
@@ -381,10 +472,10 @@ struct LayoutEditorView: View {
 
     private func zoneFillColor(isSelected: Bool, isDropTarget: Bool, hasApp: Bool, isBlocked: Bool) -> Color {
         if isBlocked {
-            return Color.black.opacity(isSelected ? 0.78 : 0.68)
+            return Color.black.opacity(isSelected ? 0.82 : 0.72)
         }
         if isDropTarget {
-            return Color.accentColor.opacity(0.26)
+            return Color.accentColor.opacity(0.28)
         }
         if isSelected {
             return Color.accentColor.opacity(0.16)
@@ -392,7 +483,7 @@ struct LayoutEditorView: View {
         if hasApp {
             return Color.primary.opacity(0.07)
         }
-        return Color.primary.opacity(0.03)
+        return Color.primary.opacity(0.035)
     }
 
     private func zoneStrokeColor(isSelected: Bool, isDropTarget: Bool, isBlocked: Bool) -> Color {
@@ -402,17 +493,17 @@ struct LayoutEditorView: View {
         if isBlocked {
             return Color.primary.opacity(0.45)
         }
-        return Color.primary.opacity(0.22)
+        return Color.primary.opacity(0.20)
     }
 
     private func displayAspectRatio(for display: DisplayReference) -> CGFloat {
         guard display.pixelHeight > 0 else { return 16.0 / 10.0 }
-        return max(1.1, min(2.6, CGFloat(display.pixelWidth) / CGFloat(display.pixelHeight)))
+        return max(1.15, min(2.45, CGFloat(display.pixelWidth) / CGFloat(display.pixelHeight)))
     }
 
     private func fittedCanvasSize(in available: CGSize, aspectRatio: CGFloat) -> CGSize {
-        let safeW = max(120, available.width)
-        let safeH = max(120, available.height)
+        let safeW = max(160, available.width)
+        let safeH = max(140, available.height)
         let widthLimitedHeight = safeW / aspectRatio
         if widthLimitedHeight <= safeH {
             return CGSize(width: safeW, height: widthLimitedHeight)
@@ -421,64 +512,73 @@ struct LayoutEditorView: View {
         }
     }
 
-    // MARK: - Zone tools (near the canvas)
+    // MARK: - Zone Inspector Bar
 
-    private var zoneToolbar: some View {
+    private var zoneInspectorBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if let selected = editor.selectedZone {
-                    TextField(
-                        "Zone label",
-                        text: Binding(
-                            get: { selected.label },
-                            set: { editor.updateSelectedZoneLabel($0) }
+                    HStack(spacing: 5) {
+                        Text("Zone")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        TextField(
+                            "Zone label",
+                            text: Binding(
+                                get: { selected.label },
+                                set: { editor.updateSelectedZoneLabel($0) }
+                            )
                         )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 110)
-                    .accessibilityLabel("Selected zone label")
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption.weight(.medium))
+                        .frame(width: 105)
+                    }
                 }
 
-                Button {
-                    editor.addZone()
-                } label: {
-                    Label("Add zone", systemImage: "plus.rectangle")
-                }
-                .help("Split the selected zone along its longer side")
+                ControlGroup {
+                    Button {
+                        editor.addZone()
+                    } label: {
+                        Label("Add", systemImage: "plus.rectangle")
+                    }
+                    .help("Split the selected zone along its longer side")
 
-                Button {
-                    editor.splitSelectedZone(axis: .vertical)
-                } label: {
-                    Label("Split L/R", systemImage: "rectangle.split.2x1")
-                }
-                .disabled(editor.selectedZone == nil)
+                    Button {
+                        editor.splitSelectedZone(axis: .vertical)
+                    } label: {
+                        Label("Split L/R", systemImage: "rectangle.split.2x1")
+                    }
+                    .disabled(editor.selectedZone == nil)
 
-                Button {
-                    editor.splitSelectedZone(axis: .horizontal)
-                } label: {
-                    Label("Split T/B", systemImage: "rectangle.split.1x2")
+                    Button {
+                        editor.splitSelectedZone(axis: .horizontal)
+                    } label: {
+                        Label("Split T/B", systemImage: "rectangle.split.1x2")
+                    }
+                    .disabled(editor.selectedZone == nil)
+
+                    Button(role: .destructive) {
+                        editor.removeSelectedZone()
+                    } label: {
+                        Label("Merge", systemImage: "minus.rectangle")
+                    }
+                    .disabled(editor.draft.zones.count <= 1)
+                    .help("Remove selected zone and expand adjacent neighbor")
                 }
-                .disabled(editor.selectedZone == nil)
+                .controlSize(.small)
 
                 if let selected = editor.selectedZone {
                     Button {
                         editor.toggleSelectedZoneScreenBlocked()
                     } label: {
                         Label(
-                            selected.isScreenBlocked ? "Unblock zone" : "Block zone",
+                            selected.isScreenBlocked ? "Unblock Zone" : "Shield Zone",
                             systemImage: selected.isScreenBlocked ? "eye" : "eye.slash"
                         )
                     }
-                    .help("Mark this zone to be blacked out when Screen Blocking is turned on")
+                    .controlSize(.small)
+                    .help("Cover this zone with a dark privacy/focus shield when Screen Blocking is active")
                 }
-
-                Button(role: .destructive) {
-                    editor.removeSelectedZone()
-                } label: {
-                    Label("Remove", systemImage: "minus.rectangle")
-                }
-                .disabled(editor.draft.zones.count <= 1)
-                .help("Remove selected zone and expand adjacent neighbor")
 
                 Spacer()
 
@@ -489,53 +589,53 @@ struct LayoutEditorView: View {
                         }
                     }
                 } label: {
-                    Label("Reset", systemImage: "arrow.counterclockwise")
+                    Label("Presets", systemImage: "square.grid.2x2")
                 }
-                .help("Reset zones to a gapless preset")
+                .controlSize(.small)
             }
 
             if !editor.adjustableEdgesForSelectedZone.isEmpty {
-                HStack(spacing: 10) {
-                    Text("Resize shared edge:")
-                        .font(.caption)
+                HStack(spacing: 12) {
+                    Text("Adjust shared divider:")
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
 
                     ForEach(editor.adjustableEdgesForSelectedZone) { edge in
-                        HStack(spacing: 3) {
+                        HStack(spacing: 4) {
                             Text(edge.title)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-                            Button("-5%") {
+                            Button("−5%") {
                                 editor.nudgeSelectedZoneEdge(edge, delta: -0.05)
                             }
                             .controlSize(.mini)
-                            .accessibilityLabel("Move \(edge.title) minus 5 percent")
                             Button("+5%") {
                                 editor.nudgeSelectedZoneEdge(edge, delta: 0.05)
                             }
                             .controlSize(.mini)
-                            .accessibilityLabel("Move \(edge.title) plus 5 percent")
                         }
                     }
                     Spacer()
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
     }
 
-    // MARK: - App assignment tray (drag and non-drag)
+    // MARK: - App Assignment Tray
 
     private var assignmentTraySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("App assignments")
-                    .font(.subheadline.weight(.semibold))
+                Text("APP ASSIGNMENTS")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
 
                 if let selected = editor.selectedZone {
-                    Text("Selected zone: \(selected.label) — click an app or drag onto any zone")
-                        .font(.caption)
+                    Text("· Target: \(selected.label) (click an app or drag onto any zone)")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -553,12 +653,12 @@ struct LayoutEditorView: View {
                 Button {
                     editor.refreshRunningAppsIntoTray()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    Label("Refresh Apps", systemImage: "arrow.clockwise")
                 }
                 .controlSize(.small)
-                .help("Refresh running apps (on demand)")
+                .help("Discover running apps on demand")
 
-                Button("Add app…") {
+                Button("Add App…") {
                     isShowingAddAppPopover = true
                 }
                 .controlSize(.small)
@@ -571,18 +671,18 @@ struct LayoutEditorView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "app.dashed")
                         .foregroundStyle(.secondary)
-                    Text("No running apps in the tray yet. Open apps on your Mac and click Refresh, or add one manually. You can still save zones now.")
+                    Text("No running apps in tray yet. Open apps and click Refresh Apps, or add one manually. You can still save zones now.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Load running apps") {
+                    Button("Load Apps") {
                         editor.refreshRunningAppsIntoTray()
                     }
                     .controlSize(.small)
                 }
                 .padding(8)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Color.primary.opacity(0.04))
                 )
             } else {
@@ -596,7 +696,7 @@ struct LayoutEditorView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
 
@@ -619,8 +719,8 @@ struct LayoutEditorView: View {
                     Text(assignedZone.map { "→ \($0.label)" } ?? "Unassigned")
                         .font(.caption2)
                         .foregroundStyle(assignedZone != nil ? .primary : .secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
                         .background(
                             Capsule(style: .continuous)
                                 .fill(assignedZone != nil ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06))
@@ -629,11 +729,6 @@ struct LayoutEditorView: View {
             }
             .buttonStyle(.plain)
             .help("Click to assign \(app.displayName) to the selected zone, or drag onto any zone")
-            .accessibilityLabel(
-                "\(app.displayName), " +
-                (assignedZone.map { "assigned to \($0.label)" } ?? "unassigned")
-            )
-            .accessibilityHint("Click to assign to the selected zone.")
 
             if assignedZone != nil {
                 Button {
@@ -645,17 +740,16 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Unassign \(app.displayName)")
-                .accessibilityLabel("Unassign \(app.displayName)")
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(isAssignedToSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(
                     isAssignedToSelected ? Color.accentColor : Color.primary.opacity(0.12),
                     lineWidth: 1
@@ -697,24 +791,57 @@ struct LayoutEditorView: View {
         .frame(width: 280)
     }
 
-    // MARK: - Footer
+    // MARK: - Footer Bar
 
     private var footerBar: some View {
         HStack(spacing: 10) {
-            Button("Reload disk") {
-                appState.refreshFromConfigOnDisk()
-            }
-            .help("Reload ~/.config/tidy from disk")
-
-            if editor.hasUnsavedChanges {
-                Button("Revert") {
-                    editor.revertUnsavedChanges()
+            Menu {
+                Button {
+                    appState.openGuidedSetup()
+                } label: {
+                    Label("Guided First-Run Setup…", systemImage: "sparkles")
                 }
-                .help("Discard unsaved edits")
+
+                Button {
+                    appState.isShowingQuickPickerSheet = true
+                } label: {
+                    Label("Quick Placement Picker…", systemImage: "command")
+                }
+
+                Divider()
+
+                Button {
+                    appState.exportCurrentLayoutInteractive()
+                } label: {
+                    Label("Export Layout File…", systemImage: "square.and.arrow.up")
+                }
+
+                Button {
+                    appState.importLayoutInteractive()
+                } label: {
+                    Label("Import Layout File…", systemImage: "square.and.arrow.down")
+                }
+
+                Divider()
+
+                Button {
+                    appState.revealConfigFolderInFinder()
+                } label: {
+                    Label("Reveal ~/.config/tidy in Finder", systemImage: "folder")
+                }
+
+                Button {
+                    appState.refreshFromConfigOnDisk()
+                } label: {
+                    Label("Reload Config from Disk", systemImage: "arrow.clockwise")
+                }
+            } label: {
+                Label("Config & Tools", systemImage: "gearshape")
             }
+            .controlSize(.small)
 
             HStack(spacing: 4) {
-                Text("Shortcut:")
+                Text("Hotkey:")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextField(
@@ -726,41 +853,50 @@ struct LayoutEditorView: View {
                 )
                 .textFieldStyle(.roundedBorder)
                 .font(.caption.monospaced())
-                .frame(width: 95)
+                .frame(width: 96)
                 .accessibilityLabel("Layout shortcut")
             }
 
-            Text(appState.configRootURL.path)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help("System config folder")
+            if appState.canUndoLastApply {
+                Button {
+                    appState.undoLastLayoutApplication()
+                } label: {
+                    Label("Undo Apply", systemImage: "arrow.uturn.backward")
+                }
+                .controlSize(.small)
+                .help("Restore window positions captured before the most recent layout application")
+            }
+
+            if editor.hasUnsavedChanges {
+                Button("Revert") {
+                    editor.revertUnsavedChanges()
+                }
+                .controlSize(.small)
+            }
 
             Spacer()
 
-            Button("Close") {
-                appState.closeEditor()
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button("Preview layout") {
-                editor.isShowingPreviewSheet = true
-            }
-            .help("Inspect setup screens, zones, and assignments before applying")
-
-            Button("Save layout") {
+            Button("Save") {
                 appState.saveCurrentDraft()
             }
-            .buttonStyle(.borderedProminent)
             .keyboardShortcut("s", modifiers: [.command])
+
+            Button {
+                appState.beginApplyPreflightForCurrentDraft()
+            } label: {
+                Label("Review & Apply…", systemImage: "play.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.return, modifiers: [.command])
+            .help("Open no-side-effect apply preflight to verify windows and target display before moving anything")
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(nsColor: .controlBackgroundColor))
     }
 }
 
-private struct LayoutPreviewSheet: View {
+private struct LayoutSummarySheet: View {
     let layout: SavedLayout
     let activeProfile: SetupProfile
     @Environment(\.dismiss) private var dismiss
@@ -770,76 +906,38 @@ private struct LayoutPreviewSheet: View {
         let workScreen = layout.resolvedTargetDisplay(for: .work)
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Layout preview — \(layout.name)")
-                        .font(.headline)
-                    Text("Regular setup screen: \(regularScreen.localizedName) · Work setup screen: \(workScreen.localizedName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if layout.effectiveScreenBlocking.blockOtherDisplays || !layout.blockedZones.isEmpty {
-                        Text(
-                            "Screen blocking: " +
-                            (layout.effectiveScreenBlocking.blockOtherDisplays ? "blocks non-target displays; " : "") +
-                            "\(layout.blockedZones.count) blocked zone(s)"
-                        )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if let shortcut = layout.shortcut {
-                    Text(shortcut.chord)
-                        .font(.caption.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                }
-            }
+            Text("Layout summary — \(layout.name)")
+                .font(.headline)
+            Text("Regular screen: \(regularScreen.localizedName) · Work screen: \(workScreen.localizedName)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             Divider()
 
             ForEach(layout.zones) { zone in
                 let app = ZonePartitionEngine.assignedApp(forZone: zone.id, in: layout)
                 HStack {
-                    HStack(spacing: 4) {
-                        if zone.isScreenBlocked {
-                            Image(systemName: "eye.slash.fill")
-                                .font(.caption2)
-                        }
-                        Text(zone.label)
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .frame(width: 130, alignment: .leading)
-
-                    Text("\(Int(round(zone.rect.width * 100)))% × \(Int(round(zone.rect.height * 100)))% at (\(Int(round(zone.rect.x * 100)))%, \(Int(round(zone.rect.y * 100)))%)")
+                    Text(zone.label)
+                        .font(.subheadline.weight(.medium))
+                        .frame(width: 120, alignment: .leading)
+                    Text("\(Int(round(zone.rect.width * 100)))% × \(Int(round(zone.rect.height * 100)))%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(
-                        zone.isScreenBlocked
-                            ? "Screen-blocked"
-                            : (app.map { "\($0.displayName) (\($0.bundleIdentifier))" } ?? "Unassigned")
-                    )
-                    .font(.caption)
-                    .foregroundStyle((app != nil || zone.isScreenBlocked) ? .primary : .tertiary)
+                    Text(zone.isScreenBlocked ? "Screen-blocked" : (app?.displayName ?? "Unassigned"))
+                        .font(.caption)
                 }
             }
 
             Divider()
 
             HStack {
-                Text("Active setup: \(activeProfile.title). Full apply preflight & undo land in Phase 4.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 Spacer()
-                Button("Done") {
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
-        .frame(width: 520)
+        .frame(width: 460)
     }
 }

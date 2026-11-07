@@ -8,23 +8,29 @@
 
 /* Begin PBXBuildFile section */
 		04E8EFE7EB07CF98865E3B9E /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10F031CB68B85595C84AF28D /* AppState.swift */; };
+		09CA401FA354616E414A24AE /* ApplyPreflightUndoAndShortcutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F8D9C791DEC1ABC2DA6DEF2 /* ApplyPreflightUndoAndShortcutTests.swift */; };
 		186D6C78F0CECC9853E5DD67 /* LayoutValidationAndStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67941B917AA7114288241244 /* LayoutValidationAndStoreTests.swift */; };
 		247D66E01F685867B0CA9826 /* ZonePartitionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287117C3AA3F437D4BC88707 /* ZonePartitionEngine.swift */; };
 		297E0BA446D3034E68F3DA51 /* TidyConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98EC64782734BA2C74BF8689 /* TidyConfigStore.swift */; };
 		2F1CE402665EC7023494E815 /* LayoutEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C4CB56F89B0244A19141B0 /* LayoutEditorView.swift */; };
 		3107372D5B86AE9E0AAF8C01 /* QuickActionsPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 140DF35276097C3EAECAAB7F /* QuickActionsPopover.swift */; };
+		31684216EB1ABA12F865C0CD /* ShortcutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 428B973CF5B640F994D25838 /* ShortcutValidator.swift */; };
 		33388A53D03CAA32160A649D /* LayoutEditorViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 273B6109E6C0765E4CE00E28 /* LayoutEditorViewModel.swift */; };
 		4AD1C068578A74D0A6E6FD08 /* AccessibilityPermissionBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2ECC9C4F989D9689486757 /* AccessibilityPermissionBannerView.swift */; };
 		6358F330EB97A8D83282DF1E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FD8501435942C039259C2CB1 /* Assets.xcassets */; };
 		6BAA67D25F54EFCEA96C7D5E /* WindowManaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683760100B5596C7A7A1A912 /* WindowManaging.swift */; };
 		7300203AC86D941214707315 /* LayoutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D566B1EE912B54EFC18CD63E /* LayoutValidator.swift */; };
+		7B41951F5AA4D992A8640937 /* LayoutApplyCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A8E7154A6243C9C89423977 /* LayoutApplyCoordinator.swift */; };
 		7B91B264C8E6A50E645AB8E4 /* ZonePartitionEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD16D3E9E7797E41DCB6FDBB /* ZonePartitionEngineTests.swift */; };
 		82550EB7D2DE5BC0781DB0F1 /* LayoutModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DDF6C1FE666A6A07357F1F3 /* LayoutModels.swift */; };
 		971C1DA5603A6307F9C391D4 /* ScreenArrangementCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2780A5321ABE6CC024B0F320 /* ScreenArrangementCapture.swift */; };
 		B28FD0F26071FD80E0B84C27 /* ScreenBlockerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7256C76D7A4D79B1F2253D3D /* ScreenBlockerController.swift */; };
+		C35A09EEB53BAB567FED13C0 /* GuidedSetupSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 797913EC1746CA9EFFD36EB0 /* GuidedSetupSheetView.swift */; };
+		CB404B2EC2A4027790548AA2 /* QuickPlacementPickerSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E264A24EA5AF54BFB7A89A /* QuickPlacementPickerSheetView.swift */; };
 		D789F505A71190EB0E79E21F /* WindowManagementAndFeaturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40BEF3BB2A8C7F97E90536DB /* WindowManagementAndFeaturesTests.swift */; };
 		DFB7C6CFF7F128F682D1FAC4 /* TidyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E642366E9C9FE01943D89337 /* TidyApp.swift */; };
 		E2B83058F44F3DCB9E0791E2 /* ProductIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B75441993D45CDF6740DD5 /* ProductIdentity.swift */; };
+		E9DDDC370A14859D273D9D56 /* ApplyPreflightSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017FE7A6A46812BC7996656D /* ApplyPreflightSheetView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,6 +44,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		017FE7A6A46812BC7996656D /* ApplyPreflightSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplyPreflightSheetView.swift; sourceTree = "<group>"; };
 		10F031CB68B85595C84AF28D /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		140DF35276097C3EAECAAB7F /* QuickActionsPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActionsPopover.swift; sourceTree = "<group>"; };
 		1D2ECC9C4F989D9689486757 /* AccessibilityPermissionBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityPermissionBannerView.swift; sourceTree = "<group>"; };
@@ -47,9 +54,14 @@
 		2780A5321ABE6CC024B0F320 /* ScreenArrangementCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenArrangementCapture.swift; sourceTree = "<group>"; };
 		287117C3AA3F437D4BC88707 /* ZonePartitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZonePartitionEngine.swift; sourceTree = "<group>"; };
 		40BEF3BB2A8C7F97E90536DB /* WindowManagementAndFeaturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagementAndFeaturesTests.swift; sourceTree = "<group>"; };
+		428B973CF5B640F994D25838 /* ShortcutValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutValidator.swift; sourceTree = "<group>"; };
+		46E264A24EA5AF54BFB7A89A /* QuickPlacementPickerSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickPlacementPickerSheetView.swift; sourceTree = "<group>"; };
+		5A8E7154A6243C9C89423977 /* LayoutApplyCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutApplyCoordinator.swift; sourceTree = "<group>"; };
 		67941B917AA7114288241244 /* LayoutValidationAndStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValidationAndStoreTests.swift; sourceTree = "<group>"; };
 		683760100B5596C7A7A1A912 /* WindowManaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManaging.swift; sourceTree = "<group>"; };
+		6F8D9C791DEC1ABC2DA6DEF2 /* ApplyPreflightUndoAndShortcutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplyPreflightUndoAndShortcutTests.swift; sourceTree = "<group>"; };
 		7256C76D7A4D79B1F2253D3D /* ScreenBlockerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenBlockerController.swift; sourceTree = "<group>"; };
+		797913EC1746CA9EFFD36EB0 /* GuidedSetupSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedSetupSheetView.swift; sourceTree = "<group>"; };
 		8DDF6C1FE666A6A07357F1F3 /* LayoutModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutModels.swift; sourceTree = "<group>"; };
 		98EC64782734BA2C74BF8689 /* TidyConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TidyConfigStore.swift; sourceTree = "<group>"; };
 		99C4CB56F89B0244A19141B0 /* LayoutEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEditorView.swift; sourceTree = "<group>"; };
@@ -108,6 +120,7 @@
 			isa = PBXGroup;
 			children = (
 				140DF35276097C3EAECAAB7F /* QuickActionsPopover.swift */,
+				46E264A24EA5AF54BFB7A89A /* QuickPlacementPickerSheetView.swift */,
 			);
 			path = QuickActions;
 			sourceTree = "<group>";
@@ -117,6 +130,7 @@
 			children = (
 				8DDF6C1FE666A6A07357F1F3 /* LayoutModels.swift */,
 				D566B1EE912B54EFC18CD63E /* LayoutValidator.swift */,
+				428B973CF5B640F994D25838 /* ShortcutValidator.swift */,
 				98EC64782734BA2C74BF8689 /* TidyConfigStore.swift */,
 				287117C3AA3F437D4BC88707 /* ZonePartitionEngine.swift */,
 			);
@@ -126,6 +140,7 @@
 		856018796F305AC272CA27CA /* WindowManagement */ = {
 			isa = PBXGroup;
 			children = (
+				5A8E7154A6243C9C89423977 /* LayoutApplyCoordinator.swift */,
 				2780A5321ABE6CC024B0F320 /* ScreenArrangementCapture.swift */,
 				7256C76D7A4D79B1F2253D3D /* ScreenBlockerController.swift */,
 				683760100B5596C7A7A1A912 /* WindowManaging.swift */,
@@ -144,6 +159,7 @@
 		A5E7BFCDF08F185386FA6702 /* TidyTests */ = {
 			isa = PBXGroup;
 			children = (
+				6F8D9C791DEC1ABC2DA6DEF2 /* ApplyPreflightUndoAndShortcutTests.swift */,
 				67941B917AA7114288241244 /* LayoutValidationAndStoreTests.swift */,
 				40BEF3BB2A8C7F97E90536DB /* WindowManagementAndFeaturesTests.swift */,
 				BD16D3E9E7797E41DCB6FDBB /* ZonePartitionEngineTests.swift */,
@@ -154,6 +170,8 @@
 		AF042F4C3A73BDC2A80B49B4 /* LayoutEditor */ = {
 			isa = PBXGroup;
 			children = (
+				017FE7A6A46812BC7996656D /* ApplyPreflightSheetView.swift */,
+				797913EC1746CA9EFFD36EB0 /* GuidedSetupSheetView.swift */,
 				99C4CB56F89B0244A19141B0 /* LayoutEditorView.swift */,
 				273B6109E6C0765E4CE00E28 /* LayoutEditorViewModel.swift */,
 			);
@@ -267,14 +285,19 @@
 			files = (
 				4AD1C068578A74D0A6E6FD08 /* AccessibilityPermissionBannerView.swift in Sources */,
 				04E8EFE7EB07CF98865E3B9E /* AppState.swift in Sources */,
+				E9DDDC370A14859D273D9D56 /* ApplyPreflightSheetView.swift in Sources */,
+				C35A09EEB53BAB567FED13C0 /* GuidedSetupSheetView.swift in Sources */,
+				7B41951F5AA4D992A8640937 /* LayoutApplyCoordinator.swift in Sources */,
 				2F1CE402665EC7023494E815 /* LayoutEditorView.swift in Sources */,
 				33388A53D03CAA32160A649D /* LayoutEditorViewModel.swift in Sources */,
 				82550EB7D2DE5BC0781DB0F1 /* LayoutModels.swift in Sources */,
 				7300203AC86D941214707315 /* LayoutValidator.swift in Sources */,
 				E2B83058F44F3DCB9E0791E2 /* ProductIdentity.swift in Sources */,
 				3107372D5B86AE9E0AAF8C01 /* QuickActionsPopover.swift in Sources */,
+				CB404B2EC2A4027790548AA2 /* QuickPlacementPickerSheetView.swift in Sources */,
 				971C1DA5603A6307F9C391D4 /* ScreenArrangementCapture.swift in Sources */,
 				B28FD0F26071FD80E0B84C27 /* ScreenBlockerController.swift in Sources */,
+				31684216EB1ABA12F865C0CD /* ShortcutValidator.swift in Sources */,
 				DFB7C6CFF7F128F682D1FAC4 /* TidyApp.swift in Sources */,
 				297E0BA446D3034E68F3DA51 /* TidyConfigStore.swift in Sources */,
 				6BAA67D25F54EFCEA96C7D5E /* WindowManaging.swift in Sources */,
@@ -286,6 +309,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				09CA401FA354616E414A24AE /* ApplyPreflightUndoAndShortcutTests.swift in Sources */,
 				186D6C78F0CECC9853E5DD67 /* LayoutValidationAndStoreTests.swift in Sources */,
 				D789F505A71190EB0E79E21F /* WindowManagementAndFeaturesTests.swift in Sources */,
 				7B91B264C8E6A50E645AB8E4 /* ZonePartitionEngineTests.swift in Sources */,
