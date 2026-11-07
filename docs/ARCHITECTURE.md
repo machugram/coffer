@@ -1,13 +1,13 @@
-# Tidy — System Architecture
+# Coffer — System Architecture
 
-**Product:** Tidy for macOS — a native menu-bar workspace & window manager  
+**Product:** Coffer for macOS — a native menu-bar workspace & window manager  
 **Platform:** macOS 14 Sonoma+, Swift / SwiftUI, XcodeGen (`project.yml`)  
-**Status:** Implemented (Phases 0–6) · Bundle ID `app.tidy.macos`  
+**Status:** Implemented (Phases 0–6) · Bundle ID `app.coffer.macos`  
 **Companion docs:** [Engineering blog](ENGINEERING_BLOG.md) · [2026 Competitive Landscape](WORKSPACE_STATE_AND_COMPETITORS.md) · [Competitive Matrix](COMPETITIVE_COMPARISON.md) · [ADRs](ADR.md) · [Engineering report](ENGINEERING_REPORT.md) · [PRD](../PRD.md)
 
 > **One-sentence architecture:** A menu-bar agent with a canvas editor and a
 > purely functional gapless-layout core, whose only side effects flow through
-> two narrow seams — a validated JSON store under `~/.config/tidy/` and a
+> two narrow seams — a validated JSON store under `~/.config/coffer/` and a
 > `WindowManaging` protocol over the macOS Accessibility API — so that every
 > window move is previewed, confirmed, and reversible.
 
@@ -15,21 +15,21 @@
 
 ## 1. System context
 
-Tidy is deliberately *not* a daemon and *not* a tiling window manager. It
+Coffer is deliberately *not* a daemon and *not* a tiling window manager. It
 does nothing while idle: no window polling, no analytics, no ambient apply on
 display-connect, wake, or window-open. All work is triggered by an explicit
 user (or agent/CLI) action.
 
 External actors and systems:
 
-| Actor / system | How it talks to Tidy |
+| Actor / system | How it talks to Coffer |
 |---|---|
 | User | Menu-bar popover, layout editor window, global shortcut (`⌥⌘D`), preflight sheets |
-| CLI / Raycast / Alfred / git hooks | `scripts/tidy` → `tidy://` URLs → `TidyURLCommandRouter` |
-| AI coding agents | Intent-level tools in `TidyMCPDispatcher` (topology, tethering, staging, focus, checkpoint restore) |
+| CLI / Raycast / Alfred / git hooks | `scripts/coffer` → `coffer://` URLs → `CofferURLCommandRouter` |
+| AI coding agents | Intent-level tools in `CofferMCPDispatcher` (topology, tethering, staging, focus, checkpoint restore) |
 | macOS WindowServer / other apps | Accessibility (`AXUIElement`) attributes, `CGWindowList`, `NSScreen`, `NSWorkspace` |
-| macOS TCC | Accessibility trust (`AXIsProcessTrusted`); stale after ad-hoc rebuilds — see ADR-008 |
-| Dotfiles / git | Human-edited JSON under `~/.config/tidy/`, reloaded and validated on activation |
+| macOS TCC | Accessibility trust (`AXIsProcessTrusted`). Local builds use a stable Apple Development identity so the grant survives rebuilds — see ADR-008 |
+| Dotfiles / git | Human-edited JSON under `~/.config/coffer/`, reloaded and validated on activation |
 
 ## 2. System architecture diagram
 
@@ -37,7 +37,7 @@ External actors and systems:
 flowchart TB
     subgraph Actors["External actors"]
         User["User"]
-        CLI["CLI · Raycast · Alfred<br/>scripts/tidy"]
+        CLI["CLI · Raycast · Alfred<br/>scripts/coffer"]
         Agent["AI agent<br/>MCP-style intents"]
         Dotfiles["Dotfiles editor / git"]
     end
@@ -48,10 +48,10 @@ flowchart TB
         Screens["NSScreen / NSWorkspace<br/>display hot-plug notifications"]
     end
 
-    subgraph Tidy["Tidy.app — LSUIElement menu-bar agent, @MainActor"]
+    subgraph Coffer["Coffer.app — LSUIElement menu-bar agent, @MainActor"]
         subgraph Presentation["Presentation — SwiftUI"]
             Popover["MenuBarExtra<br/>QuickActionsPopover<br/>~316pt, quick actions only"]
-            Editor["Layout Editor Window<br/>tidy.layoutEditor · 760×640<br/>LayoutEditorView"]
+            Editor["Layout Editor Window<br/>coffer.layoutEditor · 760×640<br/>LayoutEditorView"]
             Sheets["Sheets<br/>ApplyPreflight · GuidedSetup<br/>QuickPlacementPicker"]
             Banner["AccessibilityPermissionBanner"]
         end
@@ -59,8 +59,8 @@ flowchart TB
         subgraph Orchestration["Orchestration"]
             AppState["AppState<br/>@Observable · single source of truth<br/>library · selection · undo · permission"]
             EditorVM["LayoutEditorViewModel<br/>draft vs savedBaseline<br/>dirty tracking · app tray"]
-            URLRouter["TidyURLCommandRouter<br/>tidy://apply · span · rotate<br/>snap · shield · undo"]
-            MCP["TidyMCPDispatcher<br/>inspect topology · tether<br/>stage · focus · restore"]
+            URLRouter["CofferURLCommandRouter<br/>coffer://apply · span · rotate<br/>snap · shield · undo"]
+            MCP["CofferMCPDispatcher<br/>inspect topology · tether<br/>stage · focus · restore"]
         end
 
         subgraph Domain["Domain core — pure, testable, no live AX calls"]
@@ -84,11 +84,11 @@ flowchart TB
         end
 
         subgraph Persistence["Persistence"]
-            ConfigStore["TidyConfigStore<br/>validate → atomic write<br/>last-known-good backup<br/>FNV-1a disk signature"]
+            ConfigStore["CofferConfigStore<br/>validate → atomic write<br/>last-known-good backup<br/>FNV-1a disk signature"]
         end
     end
 
-    subgraph Disk["~/.config/tidy/ — single source of truth"]
+    subgraph Disk["~/.config/coffer/ — single source of truth"]
         ConfigJSON["config.json<br/>prefs · shortcuts · layoutOrder"]
         LayoutJSON["layouts/&lt;id&gt;.json<br/>one file per layout"]
         Backup["backups/last-known-good/"]
@@ -97,7 +97,7 @@ flowchart TB
     User --> Popover
     User --> Editor
     User --> Sheets
-    CLI -->|"open -g tidy://…"| URLRouter
+    CLI -->|"open -g coffer://…"| URLRouter
     Agent --> MCP
     Dotfiles -.->|"external edit"| LayoutJSON
     Dotfiles -.->|"external edit"| ConfigJSON
@@ -143,7 +143,7 @@ flowchart TB
   orchestration depends on the domain core and on *protocols*, never directly
   on Accessibility. The only concrete AX code lives in
   `AccessibilityWindowAdapter`.
-- **Two side-effect seams only.** (1) `TidyConfigStore` writes files;
+- **Two side-effect seams only.** (1) `CofferConfigStore` writes files;
   (2) `WindowManaging` moves windows. Everything between them — geometry,
   validation, preflight planning — is value-in/value-out and unit-tested with
   a fake window manager.
@@ -157,22 +157,22 @@ flowchart TB
 
 | Layer | Type / file | Responsibility |
 |---|---|---|
-| App entry | `Tidy/App/TidyApp.swift` | `MenuBarExtra` (compact) + detachable editor `Window` scene; `LSUIElement` agent, no Dock icon (ADR-001) |
-| Identity | `Tidy/App/ProductIdentity.swift` | Display name, config dir name, menu-bar symbol |
-| Orchestration | `Tidy/App/AppState.swift` | Library snapshot, selected layout, active `SetupProfile`, permission state, preflight plan, single in-memory undo transaction, display-change observer |
-| Editor state | `Tidy/Features/LayoutEditor/LayoutEditorViewModel.swift` | Draft vs. saved baseline (dirty tracking), zone selection, app tray, target-display resolution per profile |
-| Domain models | `Tidy/Core/Layouts/LayoutModels.swift` | `SavedLayout`, `LayoutZone`, `NormalizedRect` (`0…1`), `DisplayReference`, `SetupDisplayTargets`, `TidyConfig`; schema v1 |
-| Geometry engine | `Tidy/Core/Layouts/ZonePartitionEngine.swift` | Split/add/remove-merge, shared-edge nudge, divider drag, presets, assignment invariants (min zone `0.12`) |
-| Validation | `Tidy/Core/Layouts/LayoutValidator.swift` | Gapless invariant: in-bounds, non-overlapping, 100% coverage via induced-grid midpoints; assignment checks |
-| Shortcuts | `Tidy/Core/Layouts/ShortcutValidator.swift` | Reserved-chord and duplicate-chord rejection |
-| Persistence | `Tidy/Core/Layouts/TidyConfigStore.swift` | Bootstrap, atomic writes, per-layout files, `last-known-good`, external-edit reload (16-byte FNV-1a stamp per file) |
-| Window seam | `Tidy/Core/WindowManagement/WindowManaging.swift` | `WindowManaging` protocol, `DisplayGeometry`, `AccessibilityWindowAdapter`, `WindowMoveOutcome` |
-| Apply engine | `Tidy/Core/WindowManagement/LayoutApplyCoordinator.swift` | Preflight planning, confirmed execution, min-size neighbour reflow, spanning multi-monitor apply, undo |
-| Capture | `Tidy/Core/WindowManagement/ScreenArrangementCapture.swift` | Live windows → deduped (≤4 apps) gapless draft; never overwrites a saved layout silently |
-| Shields | `Tidy/Core/WindowManagement/ScreenBlockerController.swift` | `ScreenBlockPlanner` + borderless non-activating `NSPanel` shields (ADR-007) |
-| Monitor preview | `Tidy/Core/WindowManagement/ScreenOverlayPreviewController.swift` | Translucent zone overlay flashed/pinned on the physical target display |
-| Automation | `Tidy/Core/MCP/TidyURLCommandRouter.swift`, `TidyMCPTools.swift` | `tidy://` commands; intent-level agent tools over `AppState` |
-| Tests | `TidyTests/` (4 suites, 29 tests, all passing) | Validator/store, partition engine, window management/features, preflight/undo/shortcuts — all against fakes, no live windows |
+| App entry | `Coffer/App/CofferApp.swift` | `MenuBarExtra` (compact) + detachable editor `Window` scene; `LSUIElement` agent, no Dock icon (ADR-001) |
+| Identity | `Coffer/App/ProductIdentity.swift` | Display name, config dir name, menu-bar symbol |
+| Orchestration | `Coffer/App/AppState.swift` | Library snapshot, selected layout, active `SetupProfile`, permission state, preflight plan, single in-memory undo transaction, display-change observer |
+| Editor state | `Coffer/Features/LayoutEditor/LayoutEditorViewModel.swift` | Draft vs. saved baseline (dirty tracking), zone selection, app tray, target-display resolution per profile |
+| Domain models | `Coffer/Core/Layouts/LayoutModels.swift` | `SavedLayout`, `LayoutZone`, `NormalizedRect` (`0…1`), `DisplayReference`, `SetupDisplayTargets`, `CofferConfig`; schema v1 |
+| Geometry engine | `Coffer/Core/Layouts/ZonePartitionEngine.swift` | Split/add/remove-merge, shared-edge nudge, divider drag, presets, assignment invariants (min zone `0.12`) |
+| Validation | `Coffer/Core/Layouts/LayoutValidator.swift` | Gapless invariant: in-bounds, non-overlapping, 100% coverage via induced-grid midpoints; assignment checks |
+| Shortcuts | `Coffer/Core/Layouts/ShortcutValidator.swift` | Reserved-chord and duplicate-chord rejection |
+| Persistence | `Coffer/Core/Layouts/CofferConfigStore.swift` | Bootstrap, atomic writes, per-layout files, `last-known-good`, external-edit reload (16-byte FNV-1a stamp per file) |
+| Window seam | `Coffer/Core/WindowManagement/WindowManaging.swift` | `WindowManaging` protocol, `DisplayGeometry`, `AccessibilityWindowAdapter`, `WindowMoveOutcome` |
+| Apply engine | `Coffer/Core/WindowManagement/LayoutApplyCoordinator.swift` | Preflight planning, confirmed execution, min-size neighbour reflow, spanning multi-monitor apply, undo |
+| Capture | `Coffer/Core/WindowManagement/ScreenArrangementCapture.swift` | Live windows → deduped (≤4 apps) gapless draft; never overwrites a saved layout silently |
+| Shields | `Coffer/Core/WindowManagement/ScreenBlockerController.swift` | `ScreenBlockPlanner` + borderless non-activating `NSPanel` shields (ADR-007) |
+| Monitor preview | `Coffer/Core/WindowManagement/ScreenOverlayPreviewController.swift` | Translucent zone overlay flashed/pinned on the physical target display |
+| Automation | `Coffer/Core/MCP/CofferURLCommandRouter.swift`, `CofferMCPTools.swift` | `coffer://` commands; intent-level agent tools over `AppState` |
+| Tests | `CofferTests/` (4 suites, 40 tests, all passing) | Validator/store, partition engine, window management/features, preflight/undo/shortcuts — all against fakes, no live windows |
 
 ## 4. Core invariants
 
@@ -210,7 +210,7 @@ sequenceDiagram
     participant Coord as LayoutApplyCoordinator
     participant WM as WindowManaging<br/>(AccessibilityWindowAdapter)
     participant AX as macOS AX / WindowServer
-    participant Store as TidyConfigStore
+    participant Store as CofferConfigStore
 
     User->>UI: Click "Preflight…"
     UI->>AS: beginApplyPreflight(layout)
@@ -278,7 +278,7 @@ sequenceDiagram
     participant WM as WindowManaging
     participant AX as macOS AX / WindowServer
 
-    User->>AS: Undo Apply (menu bar / tidy://undo)
+    User->>AS: Undo Apply (menu bar / coffer://undo)
     AS->>Coord: executeUndo(lastUndoTransaction)
     Coord->>WM: enumerateEligibleWindows(bundleIDs: undo set)
     WM->>AX: query assigned apps only
@@ -314,11 +314,11 @@ sequenceDiagram
     AS->>WM: enumerateEligibleWindows()
     WM-->>AS: [DiscoveredWindow] on all displays
     AS->>Capture: captureDraft(windows, display, profile)
-    Capture->>Capture: keep windows ≥35% on target display<br/>dedupe by bundle ID (largest wins), cap 4
+    Capture->>Capture: keep windows ≥35% on target display<br/>dedupe by bundle ID (largest wins), cap 8<br/>5–8 get dedicated gapless templates (not 2×2)
     Capture->>Capture: sort by centre (left→right, top→bottom)<br/>infer split ratios → snap to gapless zones
     Capture-->>AS: SavedLayout draft (validated partition)
     AS->>VM: loadCapturedDraft(draft)
-    Note over User,VM: Draft only — user edits on canvas,<br/>then Save writes via TidyConfigStore
+    Note over User,VM: Draft only — user edits on canvas,<br/>then Save writes via CofferConfigStore
 ```
 
 ### 5.4 External config edit (dotfiles round-trip)
@@ -327,12 +327,12 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor User
-    participant Disk as ~/.config/tidy/*.json
+    participant Disk as ~/.config/coffer/*.json
     participant AS as AppState
-    participant Store as TidyConfigStore
+    participant Store as CofferConfigStore
 
     User->>Disk: edit layouts/<id>.json in editor / git pull
-    User->>AS: Tidy becomes active (or "Reload Config from Disk")
+    User->>AS: Coffer becomes active (or "Reload Config from Disk")
     AS->>Store: reloadIfChangedOnDisk(isEditorDirty)
     Store->>Disk: computeDiskSignature (byteCount + FNV-1a per file)
     alt Signature unchanged
@@ -363,7 +363,7 @@ sequenceDiagram
     participant WM as AccessibilityWindowAdapter
     participant AX as macOS AX / CGWindowList
 
-    User->>AS: Snap focused window (popover grid / picker / tidy://snap)
+    User->>AS: Snap focused window (popover grid / picker / coffer://snap)
     AS->>WM: focusedEligibleWindow()
     WM->>AX: frontmost app → lastActiveExternalPID →<br/>CGWindowList z-order topmost external app
     AX-->>WM: DiscoveredWindow
@@ -378,7 +378,7 @@ sequenceDiagram
 ## 6. Data architecture
 
 ```text
-~/.config/tidy/
+~/.config/coffer/
 ├── config.json                  # schemaVersion, preferences, shortcuts, layoutOrder
 ├── layouts/
 │   └── <layout-id>.json         # one SavedLayout per file → clean per-file git diffs
@@ -391,8 +391,8 @@ sequenceDiagram
   diffs are deterministic.
 - **Writes:** atomic (`Data.write(options: [.atomic])`) per file, after
   `LayoutValidator` passes. A failed validation writes nothing.
-- **Fallback:** if `~/.config/tidy/` is not writable, Tidy falls back to
-  `~/Library/Application Support/Tidy/` and surfaces the active path in the UI.
+- **Fallback:** if `~/.config/coffer/` is not writable, Coffer falls back to
+  `~/Library/Application Support/Coffer/` and surfaces the active path in the UI.
 - **Change detection:** a `DiskSignature` of 16-byte stamps
   (`byteCount + FNV-1a-64`) per file over memory-mapped reads — no retained
   file buffers.
@@ -412,7 +412,7 @@ sequenceDiagram
 | App min-width larger than its zone (e.g. 600px app in a 480px zone) | Coordinator reads back actual frames and reflows abutting neighbours — zero overlap by construction |
 | Cross-display moves clamp mid-flight | `position → size → position → size`, plus a +75ms settle pass that re-applies if drift > 2pt |
 | Minimized / full-screen windows ignore geometry during Dock/Space animations | Unhide, unminimize, exit `AXFullScreen`, then timed re-apply passes (+0.20s…+1.05s) |
-| Tidy itself is frontmost when the user clicks its popover | Focus resolution falls back through `lastActiveExternalPID` to `CGWindowList` z-order |
+| Coffer itself is frontmost when the user clicks its popover | Focus resolution falls back through `lastActiveExternalPID` to `CGWindowList` z-order |
 | Two identical monitors; macOS renames `DELL P2419H (1)` → `DELL P2419H` on hot-plug | UUID-first display matching (`CGDisplayCreateUUIDFromDisplayID`), `didChangeScreenParametersNotification` refresh |
 | AppKit (bottom-left) vs AX (top-left) coordinate origins | `ConnectedDisplay` stores both `usableFrame`/`fullFrame` (AX) and `appKitFrame`; AX moves use the former, `NSPanel` shields the latter |
 

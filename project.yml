@@ -1,6 +1,6 @@
-name: Tidy
+name: Coffer
 options:
-  bundleIdPrefix: app.tidy
+  bundleIdPrefix: app.coffer
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -12,42 +12,61 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "14.0"
 
 targets:
-  Tidy:
+  Coffer:
     type: application
     platform: macOS
     sources:
-      - path: Tidy
+      - path: Coffer
     settings:
       base:
-        PRODUCT_NAME: Tidy
-        PRODUCT_BUNDLE_IDENTIFIER: app.tidy.macos
-        INFOPLIST_FILE: Tidy/App/Info.plist
+        PRODUCT_NAME: Coffer
+        PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos
+        INFOPLIST_FILE: Coffer/App/Info.plist
         GENERATE_INFOPLIST_FILE: false
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
-        CODE_SIGN_ENTITLEMENTS: Tidy/App/Tidy.entitlements
-        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_ENTITLEMENTS: Coffer/App/Coffer.entitlements
+        # Stable Apple Development identity. Ad-hoc "-" changes the CDHash every rebuild and TCC drops Accessibility.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Apple Development: rmachu@icloud.com (AC393QSR2N)"
+        DEVELOPMENT_TEAM: 74V6ASRP4R
         CODE_SIGNING_ALLOWED: true
-        CODE_SIGNING_REQUIRED: false
+        CODE_SIGNING_REQUIRED: true
         ENABLE_HARDENED_RUNTIME: false
         COMBINE_HIDPI_IMAGES: true
         SWIFT_EMIT_LOC_STRINGS: YES
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
-    scheme:
-      testTargets:
-        - TidyTests
+      configs:
+        Release:
+          ENABLE_HARDENED_RUNTIME: true
+    dependencies:
+      - sdk: Carbon.framework
 
-  TidyTests:
+  CofferTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: TidyTests
+      - path: CofferTests
     dependencies:
-      - target: Tidy
+      - target: Coffer
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-        CODE_SIGN_IDENTITY: "-"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Coffer.app/Contents/MacOS/Coffer"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Apple Development: rmachu@icloud.com (AC393QSR2N)"
+        DEVELOPMENT_TEAM: 74V6ASRP4R
         CODE_SIGNING_ALLOWED: true
-        CODE_SIGNING_REQUIRED: false
+        CODE_SIGNING_REQUIRED: true
+
+schemes:
+  Coffer:
+    build:
+      targets:
+        Coffer: all
+        CofferTests: [test]
+    test:
+      targets:
+        - CofferTests

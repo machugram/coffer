@@ -1,8 +1,8 @@
-# Tidy — Product Spec (brief)
+# Coffer — Product Spec (brief)
 
 **Status:** MVP direction locked for implementation  
 **Platform:** macOS 14 Sonoma and later  
-**Working name:** Tidy (placeholder; confirm before release)
+**Name:** Coffer (config stays `~/.config/coffer/`, bundle id `app.coffer.macos`, scheme `coffer://`)
 
 This brief states the product bet only. Detailed requirements live in [PRD.md](PRD.md). Implementation sequence lives in [BUILD_PLAN.md](BUILD_PLAN.md). Business context lives in [BRD.md](BRD.md).
 
@@ -18,9 +18,9 @@ Power users already solved “put this window on the left half.” What still hu
 
 **The missing middle:** a workspace tool that is visual to design, textual to own, and cautious to apply.
 
-## Why Tidy over anything out there
+## Why Coffer over anything out there
 
-| Need | Snap utilities (Rectangle, Magnet, …) | Tiling WMs (yabai, Aerospace, …) | **Tidy** |
+| Need | Snap utilities (Rectangle, Magnet, …) | Tiling WMs (yabai, Aerospace, …) | **Coffer** |
 |---|---|---|---|
 | Fast one-window throws | Strong | Indirect | Baseline only |
 | See the whole workspace while editing | Weak (forms / presets) | Weak (text rects / rules) | **Canvas is the editor** |
@@ -31,7 +31,7 @@ Power users already solved “put this window on the left half.” What still hu
 | Avoid SIP / always-on tiling lifestyle | Easy | Often hard | **On-demand, Accessibility only** |
 | Destructive “clean up other apps” | Available (Pro) | Common via rules | **Refused in MVP; soft focus instead** |
 
-**Positioning line:** Rectangle is for throwing windows. Tiling WMs are for living inside a window manager. Tidy is for **named workspaces you can see, version, and trust**.
+**Positioning line:** Rectangle is for throwing windows. Tiling WMs are for living inside a window manager. Coffer is for **named workspaces you can see, version, and trust**.
 
 ## Product bet
 
@@ -60,7 +60,7 @@ Explicitly refuse ambient automation and destructive “evict other apps” beha
 | Apply triggers | Manual only—no apply on display connect/disconnect, sleep wake, or window open |
 | Centered snap | ~60% of usable width and height, centered |
 | Soft focus | Should: bring matched layout windows forward without hiding/quitting others |
-| **System config** | **Must:** versioned config file under `~/.config/tidy/` (layouts, shortcuts, preferences); GUI and file stay in sync; safe reload on external edit |
+| **System config** | **Must:** versioned config file under `~/.config/coffer/` (layouts, shortcuts, preferences); GUI and file stay in sync; safe reload on external edit |
 | Share | Should: export/import one layout file; full library lives in the system config |
 | Idle behavior | On-demand window discovery; no polling; no analytics; no auto-launch of apps |
 | Minimize / hide / quit | Out of MVP (including “evict apps not in layout”) |
@@ -77,4 +77,4 @@ Explicitly refuse ambient automation and destructive “evict other apps” beha
 
 ## Success signal
 
-A power user can say: “I design layouts on the canvas, keep `~/.config/tidy` in my dotfiles, and only apply when the preflight looks right—without adopting a full tiling WM.”
+A power user can say: “I design layouts on the canvas, keep `~/.config/coffer` in my dotfiles, and only apply when the preflight looks right—without adopting a full tiling WM.”

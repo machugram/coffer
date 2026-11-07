@@ -1,16 +1,16 @@
-# Business Requirements Document — Tidy
+# Business Requirements Document — Coffer
 
 **Version:** 1.3  
 **Status:** Draft for product alignment  
 **Product:** Native macOS window manager  
-**Working name:** Tidy (placeholder)  
+**Name:** Coffer (config stays `~/.config/coffer/`, bundle id `app.coffer.macos`, scheme `coffer://`)  
 **Platform baseline:** macOS 14 Sonoma and later
 
 ## 1. Executive summary
 
-Tidy helps Mac power users own named, whole-screen workspaces they can see, version, and trust. It combines a canvas-first gapless layout editor with a first-class system config file, capture-from-screen, explicit apply preflight, and undo.
+Coffer helps Mac power users own named, whole-screen workspaces they can see, version, and trust. It combines a canvas-first gapless layout editor with a first-class system config file, capture-from-screen, explicit apply preflight, and undo.
 
-Tidy does not try to out-feature Rectangle on hotkeys or yabai on always-on tiling. It occupies the missing middle: visual enough to design, textual enough for dotfiles, cautious enough to apply on purpose.
+Coffer does not try to out-feature Rectangle on hotkeys or yabai on always-on tiling. It occupies the missing middle: visual enough to design, textual enough for dotfiles, cautious enough to apply on purpose.
 
 ## 2. Business need — why this hurts power users
 
@@ -24,7 +24,7 @@ Fast snapping is a solved problem. The remaining pain is **workspace ownership**
 | Untrustworthy apply | Multi-window apps, missing apps, and wrong displays make “restore layout” feel risky; some tools also launch or evict apps. |
 | Capture without craft | “Save current layout” rarely becomes a spatial map the user can refine and keep. |
 
-Tidy’s job is to make a workspace a **real, portable object**: designed on a canvas, stored as config, applied only after confirmation.
+Coffer’s job is to make a workspace a **real, portable object**: designed on a canvas, stored as config, applied only after confirmation.
 
 ## 3. Business objectives
 
@@ -37,14 +37,14 @@ Tidy’s job is to make a workspace a **real, portable object**: designed on a c
 
 ## 4. Competitive framing
 
-### Win themes (reasons to choose Tidy)
+### Win themes (reasons to choose Coffer)
 
 1. **Canvas over forms** — design the screen map directly.
 2. **Gapless tiling** — layouts fill the usable display by construction.
 3. **Capture → refine** — turn the current arrangement into an editable layout.
 4. **Explicit apply** — no surprise triggers on cable plug-in, wake, or new windows.
 5. **Preflight + undo** — see matches/problems first; reverse the last apply.
-6. **System config file** — layouts and preferences live under `~/.config/tidy/`, git-friendly, GUI ↔ file in sync.
+6. **System config file** — layouts and preferences live under `~/.config/coffer/`, git-friendly, GUI ↔ file in sync.
 7. **Soft focus** — bring workspace apps forward without evicting everything else.
 8. **No tiling-WM lifestyle** — Accessibility-based, on-demand; not SIP-dependent continuous management.
 
@@ -60,7 +60,7 @@ Tidy’s job is to make a workspace a **real, portable object**: designed on a c
 ## 5. Stakeholders and users
 
 - **Primary users:** Power users who keep 2+ windows in recurring named arrangements and care about reproducibility.
-- **Dual-use users:** People who keep a snap utility for throws and want Tidy for workspaces + config.
+- **Dual-use users:** People who keep a snap utility for throws and want Coffer for workspaces + config.
 - **Dotfiles users:** People who expect important Mac setup to live in `~/.config` and sync via git.
 - **Product owner / Engineering / Design:** Scope, build, and refine editor + onboarding + error states.
 
@@ -76,11 +76,11 @@ Tidy’s job is to make a workspace a **real, portable object**: designed on a c
 | BR-06 | The app explains and verifies Accessibility access required for window control. | Must |
 | BR-07 | The app gives useful feedback when only some windows can be moved. | Must |
 | BR-08 | Users can invoke important actions with configurable keyboard shortcuts. | Should |
-| BR-09 | Layouts and preferences are stored in a versioned system config file under `~/.config/tidy/`, readable and editable outside the GUI. | Must |
+| BR-09 | Layouts and preferences are stored in a versioned system config file under `~/.config/coffer/`, readable and editable outside the GUI. | Must |
 | BR-10 | First-time users can complete a guided first-layout workflow, including when no apps are running yet. | Must |
 | BR-11 | Users can preview planned window moves and resolve missing or ambiguous assignments before applying a saved layout. | Must |
 | BR-12 | Users can undo the most recent layout application when prior window geometry was captured. | Must |
-| BR-13 | Tidy performs window discovery and layout work on demand, without periodic idle polling. | Must |
+| BR-13 | Coffer performs window discovery and layout work on demand, without periodic idle polling. | Must |
 | BR-14 | The MVP has no accounts, cloud sync, analytics, ambient layout triggers, auto-launch of apps, or hide/minimize/quit-eviction behavior. | Must |
 | BR-15 | A compact menu bar popover provides quick actions; Edit layouts opens a larger canvas editor suitable for direct manipulation. | Must |
 | BR-16 | Users can capture the current display arrangement into the canvas editor and refine it before saving. | Must |
@@ -96,7 +96,7 @@ Tidy’s job is to make a workspace a **real, portable object**: designed on a c
 - Standard region snapping (halves, quarters, centered).
 - Gapless custom zone layouts, app assignment, persistence, and application.
 - Capture current arrangement → refine on canvas.
-- Versioned system config under `~/.config/tidy/` as source of truth.
+- Versioned system config under `~/.config/coffer/` as source of truth.
 - Safe reload when the config changes on disk.
 - One or more displays, with display selection and remembered fallback when needed.
 - Permission onboarding and operational status.
@@ -137,7 +137,7 @@ Tidy’s job is to make a workspace a **real, portable object**: designed on a c
 
 - A user can create and save a three-zone gapless layout and apply it to matching open windows.
 - A user can capture the current screen into the editor and refine it before saving.
-- Layouts round-trip through `~/.config/tidy/` and remain valid after a quit/relaunch.
+- Layouts round-trip through `~/.config/coffer/` and remain valid after a quit/relaunch.
 - A power user can edit the config file, reload, and see the change reflected without data loss.
 - A user sees missing or ambiguous windows before committing a layout application.
 - A user can restore the previous window arrangement after a layout application when the system permits it.

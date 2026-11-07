@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# coffer — CLI companion for Coffer for macOS (triggers coffer:// URL commands)
+#
+# Usage:
+#   coffer apply [layout-name] [regular|work]
+#   coffer span [regular|work]
+#   coffer rotate
+#   coffer snap <leftHalf|rightHalf|topHalf|bottomHalf|topLeft|topRight|bottomLeft|bottomRight|centered>
+#   coffer shield [on|off|toggle]
+#   coffer undo
+
+set -euo pipefail
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  apply)
+    name=""
+    profile=""
+    launch=""
+    for arg in "$@"; do
+      case "$arg" in
+        --launch|-l) launch="true" ;;
+        regular|work) profile="$arg" ;;
+        *) [[ -z "$name" ]] && name="$arg" ;;
+      esac
+    done
+    url="coffer://apply"
+    sep="?"
+    if [[ -n "$name" ]]; then
+      url="${url}${sep}name=${name}"
+      sep="&"
+    fi
+    if [[ -n "$profile" ]]; then
+      url="${url}${sep}profile=${profile}"
+      sep="&"
+    fi
+    if [[ -n "$launch" ]]; then
+      url="${url}${sep}launch=true"
+    fi
+    open -g "$url"
+    ;;
+  span)
+    profile="${1:-}"
+    if [[ -n "$profile" ]]; then
+      open -g "coffer://span?profile=${profile}"
+    else
+      open -g "coffer://span"
+    fi
+    ;;
+  rotate)
+    open -g "coffer://rotate"
+    ;;
+  snap)
+    placement="${1:-leftHalf}"
+    open -g "coffer://snap?placement=${placement}"
+    ;;
+  shield)
+    mode="${1:-toggle}"
+    case "$mode" in
+      on|true|1) open -g "coffer://shield?active=true" ;;
+      off|false|0) open -g "coffer://shield?active=false" ;;
+      *) open -g "coffer://shield" ;;
+    esac
+    ;;
+  focus)
+    mode="${1:-work}"
+    open -g "coffer://focus?mode=${mode}"
+    ;;
+  undo)
+    open -g "coffer://undo"
+    ;;
+  *)
+    cat <<EOF
+Coffer CLI — Workspace & Window Manager for macOS
+
+Commands:
+  coffer apply [name] [regular|work]   Apply a saved layout (or current layout)
+  coffer span [regular|work]           Arrange all connected monitors at once
+  coffer rotate                        Rotate apps clockwise across zones & apply
+  coffer snap <placement>              Snap focused window (leftHalf, rightHalf, centered, ...)
+  coffer shield [on|off|toggle]        Toggle non-destructive Screen Blocking shield
+  coffer undo                          Restore window positions from the last apply
+EOF
+    ;;
+esac

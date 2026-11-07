@@ -1,6 +1,6 @@
-# Architecture Decision Records (ADRs) — Tidy for macOS
+# Architecture Decision Records (ADRs) — Coffer for macOS
 
-**Project:** Tidy (native macOS workspace & window manager)  
+**Project:** Coffer (native macOS workspace & window manager)  
 **Last updated:** 2026-11-07  
 **Status:** Active (Phases 0–6 implemented)
 
@@ -11,27 +11,27 @@
 - **Status:** Accepted (Phase 0 spike, superseded initial 360×340 popover-expansion proposal)
 - **Context:**
   - Initial planning documents proposed expanding the `MenuBarExtra` popover in place to a maximum of ~360×340 points.
-  - Tidy’s core product thesis is a **canvas-first** editor where users visually split a scaled display preview, inspect assigned apps inside zones, and use an adjacent assignment tray.
+  - Coffer’s core product thesis is a **canvas-first** editor where users visually split a scaled display preview, inspect assigned apps inside zones, and use an adjacent assignment tray.
   - On macOS 14+, `MenuBarExtra` with `.menuBarExtraStyle(.window)` behaves as a transient accessory: outside clicks dismiss it, drag-and-drop and confirmation sheets can prematurely close the popover, and a 360×340 budget leaves a postage-stamp canvas after header, toolbar, tray, and footer chrome.
 - **Decision:**
   - Keep `MenuBarExtra` strictly compact (~316pt wide) for quick actions: setup switching (`Regular` / `Work`), saved workspace cards (`Preview` / `Apply`), 1-click Undo, a 3×3 focused-window snap grid, `Block Screen`, and `Capture`.
-  - Present the Layout Editor in a dedicated utility `Window` scene (`id: "tidy.layoutEditor"`, min `680×580`, ideal `760×640`) with `LSUIElement = true` so the app remains a menu-bar agent without a Dock icon or document-window clutter.
+  - Present the Layout Editor in a dedicated utility `Window` scene (`id: "coffer.layoutEditor"`, min `680×580`, ideal `760×640`) with `LSUIElement = true` so the app remains a menu-bar agent without a Dock icon or document-window clutter.
 - **Consequences:**
   - Drag-and-drop, modal preflight sheets, confirmation dialogs, and VoiceOver focus work reliably.
   - The canvas has room to render realistic display aspect ratios and a simulated macOS menu bar strip.
 
 ---
 
-## ADR-002 — System Config File (`~/.config/tidy/`) as Single Source of Truth
+## ADR-002 — System Config File (`~/.config/coffer/`) as Single Source of Truth
 
 - **Status:** Accepted (Phase 1)
 - **Context:**
   - Power users dislike window managers that lock workspace definitions inside `NSUserDefaults`, binary plists, or opaque Settings tables that cannot be diffed, code-reviewed, or tracked in a dotfiles repository.
 - **Decision:**
-  - Store all preferences, global shortcuts, and layouts in human-readable JSON under `~/.config/tidy/` (with automatic fallback to `~/Library/Application Support/Tidy/` only if `~/.config/tidy/` is unwritable):
-    - `~/.config/tidy/config.json` — schema version, preferences (`softFocusByDefault`, `launchAtLogin`, `activeSetupProfile`, `hasCompletedGuidedOnboarding`), global shortcuts, and `layoutOrder`.
-    - `~/.config/tidy/layouts/<id>.json` — one file per `SavedLayout` so adding or editing a workspace produces a clean per-file git diff.
-    - `~/.config/tidy/backups/last-known-good/` — automatic validated snapshot written after every successful load or save.
+  - Store all preferences, global shortcuts, and layouts in human-readable JSON under `~/.config/coffer/` (with automatic fallback to `~/Library/Application Support/Coffer/` only if `~/.config/coffer/` is unwritable):
+    - `~/.config/coffer/config.json` — schema version, preferences (`softFocusByDefault`, `launchAtLogin`, `activeSetupProfile`, `hasCompletedGuidedOnboarding`), global shortcuts, and `layoutOrder`.
+    - `~/.config/coffer/layouts/<id>.json` — one file per `SavedLayout` so adding or editing a workspace produces a clean per-file git diff.
+    - `~/.config/coffer/backups/last-known-good/` — automatic validated snapshot written after every successful load or save.
   - Use `JSONEncoder` with `[.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]` and `.iso8601` dates for zero external dependencies and deterministic diffs.
 - **Consequences:**
   - GUI edits and external dotfiles edits operate on the exact same files.
@@ -94,8 +94,8 @@
 - **Status:** Accepted (Post-Phase 6 bug fix)
 - **Context:**
   - Real-world testing on macOS revealed two critical Accessibility (`AXUIElement`) edge cases:
-    1. **Fixed-size / aspect-locked windows** (such as iOS `Simulator`, `com.apple.iphonesimulator`) allow `kAXPositionAttribute` changes but return an error or clamp on `kAXSizeAttribute`. Treating `sizeErr != .success` as a hard failure caused Tidy to abort the move and report failure even when the window could be positioned into the target zone.
-    2. **Frontmost window detection from a menu-bar or utility window**: When Tidy’s own editor or popover is active, `NSWorkspace.shared.frontmostApplication` is Tidy itself. Relying solely on `didActivateApplicationNotification` missed the topmost external window if the user hadn't switched apps since launching Tidy.
+    1. **Fixed-size / aspect-locked windows** (such as iOS `Simulator`, `com.apple.iphonesimulator`) allow `kAXPositionAttribute` changes but return an error or clamp on `kAXSizeAttribute`. Treating `sizeErr != .success` as a hard failure caused Coffer to abort the move and report failure even when the window could be positioned into the target zone.
+    2. **Frontmost window detection from a menu-bar or utility window**: When Coffer’s own editor or popover is active, `NSWorkspace.shared.frontmostApplication` is Coffer itself. Relying solely on `didActivateApplicationNotification` missed the topmost external window if the user hadn't switched apps since launching Coffer.
 - **Decision:**
   - In `AccessibilityWindowAdapter.setWindowFrame`:
     - Inspect `AXUIElementIsAttributeSettable(..., kAXSizeAttribute)`.
@@ -103,7 +103,7 @@
     - Apply `position → size → position` (to handle cross-display backing-scale transitions).
     - If `position` succeeds, treat non-resizable or size-clamped windows as a **successful move** (reading back the actual resulting frame) rather than aborting.
   - In `AccessibilityWindowAdapter.focusedEligibleWindow`:
-    - Fall back to `CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)` layer-0 z-order to find the topmost visible external application window whenever Tidy itself is frontmost.
+    - Fall back to `CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)` layer-0 z-order to find the topmost visible external application window whenever Coffer itself is frontmost.
   - Broaden window eligibility from strict `kAXStandardWindowSubrole`-only to any standard `kAXWindowRole` ≥ `120×90` pts that is not minimized, capturing `kAXTitleAttribute` for human-readable disambiguation labels.
 - **Consequences:**
   - iOS Simulator, Electron apps (Cursor), Safari, Finder, and custom-toolbar windows arrange reliably.
@@ -127,9 +127,10 @@
 
 - **Status:** Accepted (Operational / Build configuration)
 - **Context:**
-  - macOS Transparency, Consent, and Control (TCC) binds Accessibility approval (`kTCCServiceAccessibility`) to the app’s bundle identifier (`app.tidy.macos`) **and** its code requirement / CDHash.
-  - When building with ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), every recompilation produces a new CDHash. Even though **Tidy** still appears checked in **System Settings → Privacy & Security → Accessibility**, `AXIsProcessTrusted()` returns `false` for the new binary until the TCC entry is reset or re-toggled.
+  - macOS Transparency, Consent, and Control (TCC) binds Accessibility approval (`kTCCServiceAccessibility`) to the app’s bundle identifier (`app.coffer.macos`) **and** its code requirement / CDHash.
+  - Ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`) makes every recompilation a new CDHash. TCC then reports the app as unchecked even when System Settings still shows the old toggle on.
 - **Decision:**
-  - Include a 1-click **Reset & Re-Add** action in `AccessibilityPermissionBannerView` that invokes `/usr/bin/tccutil reset Accessibility app.tidy.macos` and immediately triggers `AXIsProcessTrustedWithOptions` prompt.
-  - Run a lightweight 1-second timer **only while `isAccessibilityTrusted == false`** so the warning banner disappears automatically the moment the user toggles Tidy on in System Settings (timer invalidates immediately once trusted, preserving zero idle polling during normal operation).
-  - For distribution or long-lived local installs, sign with a stable Apple Development / Developer ID certificate so rebuilds keep the same code requirement.
+  - Sign local Debug and Release builds with the stable Apple Development identity (`DEVELOPMENT_TEAM` `74V6ASRP4R`) so the designated requirement stays constant across rebuilds.
+  - `scripts/package-release.sh` re-signs a Release build with Developer ID Application, builds `dist/Coffer.dmg`, and notarizes when `NOTARY_KEYCHAIN_PROFILE` is set.
+  - Keep the 1-click **Reset & Re-Add** action in `AccessibilityPermissionBannerView` for the first grant and for any machine that still has a stale TCC entry.
+  - Run a lightweight 1-second timer **only while `isAccessibilityTrusted == false`** so the warning banner disappears automatically the moment the user toggles Coffer on in System Settings (timer invalidates immediately once trusted, preserving zero idle polling during normal operation).

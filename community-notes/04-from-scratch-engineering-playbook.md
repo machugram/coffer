@@ -1,6 +1,6 @@
 # What a Junior / Mid-Level Engineer Would Learn From Scratch Today
 
-**Context:** Building **Tidy for macOS** — a native Swift/SwiftUI menu-bar workspace manager, multi-monitor layout engine, dotfiles config store, and Model Context Protocol (MCP) server — from line 1 to live hardware verification on a 3-monitor Apple Silicon setup.
+**Context:** Building **Coffer for macOS** — a native Swift/SwiftUI menu-bar workspace manager, multi-monitor layout engine, dotfiles config store, and Model Context Protocol (MCP) server — from line 1 to live hardware verification on a 3-monitor Apple Silicon setup.
 
 If you walked in this morning knowing basic programming (variables, functions, structs, UI views) but **nothing** about macOS internals, WindowServer, Inter-Process Communication (IPC), multi-monitor coordinate geometry, OS security/TCC, or AI agent tool design, here is the complete mental model you now own—complete with official documentation, local macOS SDK header paths, CLI debugging commands, and open-source references.
 
@@ -17,7 +17,7 @@ If you walked in this morning knowing basic programming (variables, functions, s
 - **What breaks:** On macOS 14+, `.menuBarExtraStyle(.window)` creates a transient panel. Clicking anywhere outside dismisses it, modal confirmation sheets or drag-and-drop gestures can accidentally close the popover mid-action, and a `360×340` popover leaves almost no room for a visual display canvas.
 - **The architectural pattern:** Split the UI by interaction speed:
   1. **Transient Quick Popover (`~316pt` wide):** 1-click workspace Apply, `Regular`/`Work` toggle, 3×3 quick-snap grid, Rotate Apps, Undo, and Screen Block.
-  2. **Detachable Utility Window (`760×640`):** Opened via `openWindow(id: "tidy.layoutEditor")` for deep visual editing, drag-and-drop zone assignment, and preflight inspection.
+  2. **Detachable Utility Window (`760×640`):** Opened via `openWindow(id: "coffer.layoutEditor")` for deep visual editing, drag-and-drop zone assignment, and preflight inspection.
 
 ### 1.3 Drawing Over Physical Monitors Without Stealing Focus (`NSPanel`)
 - **The problem:** How do you project a live translucent zone preview onto a second monitor—or black out a distracting monitor during a screen share—without deactivating the user's code editor?
@@ -155,7 +155,7 @@ When you test a window manager against dummy test windows, everything works on t
 ### 5.2 AirPlay TVs, Sidecar iPads & Why Wireless Displays Break Naive Matchers
 - **How macOS treats AirPlay modes differently:**
   - **AirPlay Extended Display ("Use as Separate Display") & Sidecar:** `WindowServer` mounts a real virtual `NSScreen` with its own `visibleFrame`, `CGDirectDisplayID`, and `didChangeScreenParametersNotification` hotplug events. Full `AXUIElement` window tiling, live zone overlays, and `NSPanel` privacy shields work directly on the TV!
-  - **AirPlay Screen Mirroring ("Mirror Built-in Display"):** Mirrors the primary `NSScreen` and often changes the aspect ratio from `16:10` (`1512×982pt` MacBook) to `16:9` (`1920×1080pt` Apple TV). Because Tidy stores zones in normalized `[0, 1] × [0, 1]` coordinates rather than hardcoded pixels, layouts adapt automatically.
+  - **AirPlay Screen Mirroring ("Mirror Built-in Display"):** Mirrors the primary `NSScreen` and often changes the aspect ratio from `16:10` (`1512×982pt` MacBook) to `16:9` (`1920×1080pt` Apple TV). Because Coffer stores zones in normalized `[0, 1] × [0, 1]` coordinates rather than hardcoded pixels, layouts adapt automatically.
   - **In-App Video AirPlay & Universal Control:** In-app video streaming only beams a single media buffer, and Universal Control forwards HID cursor/keyboard events to a separate OS kernel (`iPadOS` / remote `macOS`)—neither mounts an `NSScreen` in the local `WindowServer`.
 - **The Wireless Reconnect Trap (Ephemeral UUIDs + Dynamic `720p`/`1080p` Stream Negotiation):**
   - Unlike a wired DisplayPort monitor with a burned-in hardware EDID, an AirPlay TV (`"Living Room Apple TV"`) can receive a new `displayUUID` on a later Wi-Fi session *and* renegotiate stream dimensions (`1920×1080` → `1280×720` when Wi-Fi bandwidth drops or when switching *"Optimize for Apple TV"*).
@@ -174,12 +174,12 @@ When you test a window manager against dummy test windows, everything works on t
 ## Layer 6 — macOS Security, TCC, and Why Recompiling Breaks Permissions
 
 ### 6.1 The Mystery of the "ON" Toggle That Returns `false`
-- **The symptom:** You grant Tidy Accessibility permission in **System Settings → Privacy & Security → Accessibility**. The switch is visibly **ON**. You edit one line of Swift, recompile, and suddenly `AXIsProcessTrusted()` returns `false`.
+- **The symptom:** You grant Coffer Accessibility permission in **System Settings → Privacy & Security → Accessibility**. The switch is visibly **ON**. You edit one line of Swift, recompile, and suddenly `AXIsProcessTrusted()` returns `false`.
 - **The root cause (Mach-O `CDHash`):**
   - macOS **TCC (Transparency, Consent, and Control)** protects Accessibility (`kTCCServiceAccessibility`).
   - When you build locally with ad-hoc code signing (`CODE_SIGN_IDENTITY = "-"`), there is no stable Apple Developer certificate authority. So TCC binds your permission grant to the exact cryptographic **Code Directory Hash (`CDHash`)** of the compiled binary.
   - Recompiling changes the binary's `CDHash`. System Settings still shows the toggle **ON** for the *previous* binary hash, while the kernel blocks the *new* binary!
-- **The fix:** Run `/usr/bin/tccutil reset Accessibility app.tidy.macos` (wired up to a 1-click **Reset & Re-Add** button in the app banner) and poll `AXIsProcessTrusted()` on a 1-second timer *only* while untrusted so the warning banner vanishes the instant the user flips the switch.
+- **The fix:** Run `/usr/bin/tccutil reset Accessibility app.coffer.macos` (wired up to a 1-click **Reset & Re-Add** button in the app banner) and poll `AXIsProcessTrusted()` on a 1-second timer *only* while untrusted so the warning banner vanishes the instant the user flips the switch.
 
 ### Resources for Layer 6
 - **Apple Docs — Checking & Prompting for Accessibility Trust:** [AXIsProcessTrusted](https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted) · [AXIsProcessTrustedWithOptions](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions)
@@ -187,11 +187,11 @@ When you test a window manager against dummy test windows, everything works on t
 - **CLI Commands — Inspect Binary `CDHash` and Reset TCC Permissions:**
   ```bash
   # 1. Inspect the Mach-O CDHash and designated code requirement of your built app:
-  codesign -dvvv build/DerivedData/Build/Products/Debug/Tidy.app
-  codesign -d -r- build/DerivedData/Build/Products/Debug/Tidy.app
+  codesign -dvvv build/DerivedData/Build/Products/Debug/Coffer.app
+  codesign -d -r- build/DerivedData/Build/Products/Debug/Coffer.app
 
   # 2. Reset stale Accessibility TCC entries for a bundle identifier:
-  tccutil reset Accessibility app.tidy.macos
+  tccutil reset Accessibility app.coffer.macos
   ```
 
 ---
@@ -204,12 +204,12 @@ When you test a window manager against dummy test windows, everything works on t
   1. **Pairwise Overlap Check:** For every pair `(A, B)`, verify `min(A.maxX, B.maxX) - max(A.minX, B.minX) <= ε` or `min(A.maxY, B.maxY) - max(A.minY, B.minY) <= ε`.
   2. **The Induced Coordinate Grid Midpoint Proof:** Collect `0.0`, `1.0`, and every zone's `minX`, `maxX`, `minY`, `maxY` into sorted unique arrays `xs` and `ys`. This slices `[0, 1] × [0, 1]` into elementary grid cells. Test the center point `(midX, midY)` of every cell—if any cell midpoint is not covered by a zone, you not only know there is a gap, you can report the **exact uncovered coordinate `(uncoveredPointX, uncoveredPointY)`**!
 
-### 7.2 Two-Way Dotfiles Sync (`~/.config/tidy/`) & 16-Byte FNV-1a Stamps
-- **Why files instead of `NSUserDefaults`?** Power users track `~/.config/` in Git. Storing one file per workspace (`~/.config/tidy/layouts/<id>.json`) using `JSONEncoder` with `[.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]` produces deterministic, human-readable Git diffs.
+### 7.2 Two-Way Dotfiles Sync (`~/.config/coffer/`) & 16-Byte FNV-1a Stamps
+- **Why files instead of `NSUserDefaults`?** Power users track `~/.config/` in Git. Storing one file per workspace (`~/.config/coffer/layouts/<id>.json`) using `JSONEncoder` with `[.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]` produces deterministic, human-readable Git diffs.
 - **Detecting external edits without wasting RAM:**
   - *Naive approach:* Keep `[String: Data]` in memory holding the full raw JSON bytes of every file to check if the user edited a file in Vim/Cursor.
-  - *Systems approach (`TidyConfigStore.swift`):* Read files with `Data(contentsOf: url, options: .mappedIfSafe)` (virtual memory mapping) and compute a **64-bit FNV-1a hash** + byte count (`FileStamp`, just **16 bytes per file**).
-  - Always write files atomically (`options: [.atomic]`) and maintain `~/.config/tidy/backups/last-known-good/` so a syntax typo in a hand-edited JSON file never wipes the user's workspaces.
+  - *Systems approach (`CofferConfigStore.swift`):* Read files with `Data(contentsOf: url, options: .mappedIfSafe)` (virtual memory mapping) and compute a **64-bit FNV-1a hash** + byte count (`FileStamp`, just **16 bytes per file**).
+  - Always write files atomically (`options: [.atomic]`) and maintain `~/.config/coffer/backups/last-known-good/` so a syntax typo in a hand-edited JSON file never wipes the user's workspaces.
 
 ### Resources for Layer 7
 - **XDG Base Directory Specification (`~/.config/` convention):** [freedesktop.org XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
@@ -227,13 +227,13 @@ When you test a window manager against dummy test windows, everything works on t
   - Whether `Simulator` is minimized in the Dock, or
   - How to calculate normalized coordinates without disturbing your other two monitors.
 
-### 8.2 Intent & Relative Spatial Tethering (`TidyMCPTools.swift`)
+### 8.2 Intent & Relative Spatial Tethering (`CofferMCPTools.swift`)
 Instead of forcing the LLM to do geometry math, design tools around **agent intent and relative anchors**:
-- `tidy_inspect_desktop_topology` — Returns the physical left-to-right screen map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `isAirPlayOrWireless`, `visibleApps`) plus `minimizedAppsInDock`.
-- `tidy_tether_companion_window(anchorApp: "Cursor", companionApp: "Simulator", companionRatio: 0.35)` — Automatically finds whichever monitor holds `Cursor`, gives `Cursor` `65%` on the left, unminimizes `Simulator` from the Dock into the right `35%`, and records an undo checkpoint.
-- `tidy_project_to_airplay_tv(apps: ["Safari", "Simulator"], primaryRatio: 0.50)` — Locates a connected AirPlay TV, Apple TV, or Sidecar iPad (`isAirPlayOrWireless`), unminimizes and tiles the specified apps onto the TV in a validated gapless split (`640×720` each on a 720p stream or `960×1080` on 1080p), and leaves your primary Mac coding display untouched.
-- `tidy_focus_session(keepVisibleApps, shieldOtherDisplays: true)` — Stages the needed apps and raises `ScreenBlockerController` privacy shields before an agent records a browser demo or screen capture.
-- `tidy_restore_checkpoint()` — Clears shields and restores every window (including windows projected onto an AirPlay TV) to its exact pre-task pixel frame in one call.
+- `coffer_inspect_desktop_topology` — Returns the physical left-to-right screen map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `isAirPlayOrWireless`, `visibleApps`) plus `minimizedAppsInDock`.
+- `coffer_tether_companion_window(anchorApp: "Cursor", companionApp: "Simulator", companionRatio: 0.35)` — Automatically finds whichever monitor holds `Cursor`, gives `Cursor` `65%` on the left, unminimizes `Simulator` from the Dock into the right `35%`, and records an undo checkpoint.
+- `coffer_project_to_airplay_tv(apps: ["Safari", "Simulator"], primaryRatio: 0.50)` — Locates a connected AirPlay TV, Apple TV, or Sidecar iPad (`isAirPlayOrWireless`), unminimizes and tiles the specified apps onto the TV in a validated gapless split (`640×720` each on a 720p stream or `960×1080` on 1080p), and leaves your primary Mac coding display untouched.
+- `coffer_focus_session(keepVisibleApps, shieldOtherDisplays: true)` — Stages the needed apps and raises `ScreenBlockerController` privacy shields before an agent records a browser demo or screen capture.
+- `coffer_restore_checkpoint()` — Clears shields and restores every window (including windows projected onto an AirPlay TV) to its exact pre-task pixel frame in one call.
 
 ### Resources for Layer 8
 - **Model Context Protocol (MCP) Official Specification & Tool Design:** [Model Context Protocol Introduction](https://modelcontextprotocol.io/introduction) · [MCP Tools Architecture & Best Practices](https://modelcontextprotocol.io/docs/concepts/tools)

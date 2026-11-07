@@ -1,19 +1,19 @@
-# Product Requirements Document — Tidy
+# Product Requirements Document — Coffer
 
 **Version:** 1.3  
 **Status:** Draft for implementation  
 **Platform:** macOS 14 Sonoma and later  
-**Working name:** Tidy (placeholder)
+**Name:** Coffer (config stays `~/.config/coffer/`, bundle id `app.coffer.macos`, scheme `coffer://`)
 
 ## 1. Product overview
 
-Tidy is a native macOS window manager for whole-screen workspaces power users can **see, version, and trust**. Users partition a display into gapless zones on a canvas, assign apps, optionally capture the current arrangement, save into a system config file, and reapply later—only after a no-side-effect preflight, with undo afterward.
+Coffer is a native macOS window manager for whole-screen workspaces power users can **see, version, and trust**. Users partition a display into gapless zones on a canvas, assign apps, optionally capture the current arrangement, save into a system config file, and reapply later—only after a no-side-effect preflight, with undo afterward.
 
-**Positioning:** Rectangle is for throwing windows. Tiling WMs are for living inside a window manager. Tidy is for **named workspaces you own**.
+**Positioning:** Rectangle is for throwing windows. Tiling WMs are for living inside a window manager. Coffer is for **named workspaces you own**.
 
 Baseline snapping exists so day-one actions aren’t empty. It is not the reason to switch. See [SPEC.md](SPEC.md) for the power-user pain and competitive comparison.
 
-### Why power users pick Tidy
+### Why power users pick Coffer
 
 1. Workspaces are real objects—not a Monday morning rebuild ritual
 2. Canvas editor instead of Settings-form layouts
@@ -21,7 +21,7 @@ Baseline snapping exists so day-one actions aren’t empty. It is not the reason
 4. Capture current screen → refine on canvas → save
 5. Manual apply only—no plug-in / wake / window-open surprises
 6. Preflight + undo for predictable, recoverable applies
-7. **System config under `~/.config/tidy/`** for dotfiles, diffs, and git sync (GUI ↔ file)
+7. **System config under `~/.config/coffer/`** for dotfiles, diffs, and git sync (GUI ↔ file)
 8. Soft focus (optional): bring workspace apps forward without eviction
 9. No SIP / always-on tiling-WM lifestyle required
 
@@ -72,12 +72,12 @@ Baseline snapping exists so day-one actions aren’t empty. It is not the reason
 
 ### A. First launch and permission
 
-1. Tidy explains that macOS Accessibility access is required to move and resize windows.
-2. The user opens the relevant macOS setting from Tidy.
-3. Tidy refreshes permission status when the app becomes active again.
+1. Coffer explains that macOS Accessibility access is required to move and resize windows.
+2. The user opens the relevant macOS setting from Coffer.
+3. Coffer refreshes permission status when the app becomes active again.
 4. If permission is still missing, the app keeps non-window-control settings available and gives a clear retry action.
 5. Once access is available, a short guided flow helps the user create a starter layout (blank split or capture-from-screen). If running apps are available, the user can assign them and apply once. If the app tray is empty, the flow still creates and saves zones, explains that assignments need open apps, and allows skipping apply.
-6. First save creates the system config tree under `~/.config/tidy/` if it does not exist.
+6. First save creates the system config tree under `~/.config/coffer/` if it does not exist.
 
 ### B. Create a layout
 
@@ -91,37 +91,37 @@ Baseline snapping exists so day-one actions aren’t empty. It is not the reason
 ### C. Capture current arrangement
 
 1. From the editor or guided flow, choose **Capture current arrangement** for the selected display.
-2. Tidy reads eligible open windows on that display and proposes a gapless zone partition plus app assignments.
+2. Coffer reads eligible open windows on that display and proposes a gapless zone partition plus app assignments.
 3. The result opens as an editable draft on the canvas—never as a silent overwrite of a saved layout without confirmation.
 4. The user adjusts zones/assignments, then saves to the system config.
 
 ### D. Apply a layout
 
 1. Select a saved layout from the menu bar or invoke its shortcut.
-2. Tidy resolves the target display and current windows for assigned apps using the matching rules in §8.
-3. Tidy shows an apply preview: target display, planned window-to-zone moves, missing apps/windows, and ambiguous matches. If soft focus is enabled, the preview notes that matched windows will be brought forward.
+2. Coffer resolves the target display and current windows for assigned apps using the matching rules in §8.
+3. Coffer shows an apply preview: target display, planned window-to-zone moves, missing apps/windows, and ambiguous matches. If soft focus is enabled, the preview notes that matched windows will be brought forward.
 4. The user confirms or cancels without changing any windows. Ambiguous matches stay unmoved unless the user picks a window in preflight.
-5. On confirmation, Tidy captures current geometry, places matching app windows into the saved zones, and optionally brings those windows forward. It does not launch missing apps and does not hide/minimize/quit other apps.
-6. Tidy reports success or identifies windows it could not move. The user can undo the latest application to restore captured geometry where possible.
+5. On confirmation, Coffer captures current geometry, places matching app windows into the saved zones, and optionally brings those windows forward. It does not launch missing apps and does not hide/minimize/quit other apps.
+6. Coffer reports success or identifies windows it could not move. The user can undo the latest application to restore captured geometry where possible.
 
 ### E. Use a quick placement command
 
 1. Invoke the picker or a direct shortcut.
 2. Choose a standard region: left half, right half, top half, bottom half, one of four quarters, or centered (~60% of usable width and height, centered in the usable display area).
-3. Tidy moves and resizes the focused window and gives a recoverable error if it cannot.
+3. Coffer moves and resizes the focused window and gives a recoverable error if it cannot.
 
 ### F. Use the menu bar companion
 
-1. Click Tidy's status item to open a compact popover for quick actions.
+1. Click Coffer's status item to open a compact popover for quick actions.
 2. Choose a saved layout, open the layout picker, run a common placement, capture into a new draft, or select **Edit layouts**.
 3. Edit layouts opens the canvas editor on a larger surface anchored to the menu bar when possible. If the Phase 0 spike shows expand-in-place is unreliable for focus, dismissal, or VoiceOver, use a detachable utility panel instead. Do not use a document-style main window.
 4. Toggle the editor with the status item or the configurable **⌥⌘D** shortcut (proposed default).
 
 ### G. Own the system config file
 
-1. Tidy persists layouts, shortcuts, and preferences in a versioned, human-readable config under `~/.config/tidy/`.
+1. Coffer persists layouts, shortcuts, and preferences in a versioned, human-readable config under `~/.config/coffer/`.
 2. GUI saves write the same files a power user can open in an editor.
-3. If the user edits the config externally, Tidy detects the change, validates it, and reloads on success—or keeps the last-known-good config and explains the validation error on failure.
+3. If the user edits the config externally, Coffer detects the change, validates it, and reloads on success—or keeps the last-known-good config and explains the validation error on failure.
 4. Atomic writes prevent torn files. A backup of the last-known-good config is retained before replacing it with a newly validated version.
 
 ### H. Export or import a single layout (Should)
@@ -165,7 +165,7 @@ Baseline snapping exists so day-one actions aren’t empty. It is not the reason
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-17 | Persist layouts and preferences in the system config under `~/.config/tidy/` across app launches. | Must |
+| FR-17 | Persist layouts and preferences in the system config under `~/.config/coffer/` across app launches. | Must |
 | FR-17a | Use a versioned, human-readable format (JSON or TOML—pick one and document it) suitable for diffing in git. | Must |
 | FR-17b | Detect external config changes; validate; reload on success; retain last-known-good and surface errors on failure. | Must |
 | FR-17c | Write config updates atomically and keep a last-known-good backup. | Must |
@@ -214,13 +214,13 @@ Baseline snapping exists so day-one actions aren’t empty. It is not the reason
 Canonical location:
 
 ```text
-~/.config/tidy/
+~/.config/coffer/
   config.<ext>          # preferences, shortcuts, schema version
   layouts/              # one file per layout OR a single layouts collection—pick one approach and keep it stable
   backups/              # last-known-good snapshots after successful validation
 ```
 
-If `~/.config/tidy/` cannot be created, fall back to the app Application Support directory and surface the active path in Settings. Prefer `~/.config/tidy/` whenever possible for dotfiles conventions.
+If `~/.config/coffer/` cannot be created, fall back to the app Application Support directory and surface the active path in Settings. Prefer `~/.config/coffer/` whenever possible for dotfiles conventions.
 
 Config contents:
 
@@ -273,7 +273,7 @@ Rules:
 
 ## 10. Error and edge states
 
-- Accessibility access not granted or revoked while Tidy is open.
+- Accessibility access not granted or revoked while Coffer is open.
 - No eligible focused window.
 - Target app is not running or has no eligible window.
 - App has multiple windows and assignment is ambiguous.
@@ -302,10 +302,10 @@ Each state should explain what occurred, preserve the user's saved layout, and o
 2. A user can assign an app to a zone using both drag/drop and the non-drag flow.
 3. The editor clearly shows zone geometry and app assignments before application.
 4. A user can capture the current display arrangement into an editable canvas draft and save it as a layout.
-5. Layouts and preferences persist in `~/.config/tidy/` (or the documented fallback) and reload after quit/relaunch.
+5. Layouts and preferences persist in `~/.config/coffer/` (or the documented fallback) and reload after quit/relaunch.
 6. An external valid config edit is picked up safely; an invalid edit does not destroy the last-known-good library.
 7. A saved layout can be applied to supported open windows and the target display.
-8. When some moves fail, successful moves remain applied and Tidy identifies the failures.
+8. When some moves fail, successful moves remain applied and Coffer identifies the failures.
 9. A user can choose standard halves, quarters, and centered (~60% usable area) for the focused window.
 10. Missing Accessibility access is detected and explained without a dead-end flow.
 11. A disconnected or changed display does not corrupt saved layouts; unresolved displays prompt for a choice that can be remembered.
@@ -313,7 +313,7 @@ Each state should explain what occurred, preserve the user's saved layout, and o
 13. A first-time user can follow guided setup to create a starter layout; empty app tray still allows saving zones and skipping apply.
 14. Before a layout is applied, the user can review planned moves, missing apps/windows, and ambiguous matches, then cancel without side effects.
 15. Ambiguous multi-window assignments require an explicit preflight choice or remain unmoved.
-16. After an application, the user can invoke Undo and Tidy restores captured prior geometry for windows that remain available.
+16. After an application, the user can invoke Undo and Coffer restores captured prior geometry for windows that remain available.
 17. Applying a layout never auto-launches apps and never hides/minimizes/quits unrelated apps; no ambient apply triggers exist.
 18. The compact menu bar popover exposes primary quick actions and saved layouts.
 19. Choosing Edit layouts opens the larger editor surface; the configured shortcut toggles the editor.

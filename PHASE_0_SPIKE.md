@@ -13,7 +13,7 @@
 ## Locked choice
 
 - **Compact MenuBarExtra** (`.menuBarExtraStyle(.window)`, ~280pt wide) for quick actions only.
-- **Layout editor** opens via `openWindow(id: "tidy.layoutEditor")` at min **520×560** content area.
+- **Layout editor** opens via `openWindow(id: "coffer.layoutEditor")` at min **520×560** content area.
 - Do not treat ~360×340 as the editor budget.
 - Do not use a document-style multi-window browser; single utility editor window.
 

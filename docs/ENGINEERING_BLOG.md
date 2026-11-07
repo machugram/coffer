@@ -1,10 +1,10 @@
-# Building Tidy: A macOS Workspace Manager You Can See, Version, and Trust
+# Building Coffer: A macOS Workspace Manager You Can See, Version, and Trust
 
-*Engineering blog · Tidy for macOS (Swift / SwiftUI, macOS 14+) · Rexford*
+*Engineering blog · Coffer for macOS (Swift / SwiftUI, macOS 14+) · Rexford*
 
 > **TL;DR** — Rectangle is for throwing windows. Tiling window managers are
-> for living inside a window manager. Tidy is for **named workspaces you can
-> see on a canvas, version in `~/.config/tidy/`, and apply with confidence.**
+> for living inside a window manager. Coffer is for **named workspaces you can
+> see on a canvas, version in `~/.config/coffer/`, and apply with confidence.**
 > This post is about the engineering that makes those three verbs — *see,
 > version, trust* — literal: a gapless-partition geometry engine, a
 > git-diffable config store that can survive bad hand-edits, and an apply
@@ -38,10 +38,10 @@ The existing tools each solve a slice of this and strand you on the rest:
   apps, missing apps, the wrong display — "restore my workspace" becomes a
   surprise reshuffle, with no undo.
 
-So Tidy's bet, from [SPEC.md](../SPEC.md):
+So Coffer's bet, from [SPEC.md](../SPEC.md):
 
 1. Design layouts on a **real canvas**, not a Settings table.
-2. Keep them as **files you own** in `~/.config/tidy/`.
+2. Keep them as **files you own** in `~/.config/coffer/`.
 3. Apply them **cautiously**: preflight → confirm → apply → undo.
 4. Refuse, on principle, ambient automation (no apply on plug/wake/open)
    and destructive cleanup (never launch, hide, minimize, or quit apps
@@ -52,7 +52,7 @@ most of the architecture falls out of them.
 
 ## 2. System architecture
 
-Tidy is a menu-bar agent (`LSUIElement`, no Dock icon) with exactly two
+Coffer is a menu-bar agent (`LSUIElement`, no Dock icon) with exactly two
 side-effect seams: a JSON store on disk, and one protocol in front of the
 Accessibility API. Everything else is presentation, orchestration, or pure
 domain logic.
@@ -61,7 +61,7 @@ domain logic.
 flowchart TB
     subgraph Actors["External actors"]
         User["User"]
-        CLI["CLI · Raycast · Alfred<br/>scripts/tidy"]
+        CLI["CLI · Raycast · Alfred<br/>scripts/coffer"]
         Agent["AI agent<br/>MCP-style intents"]
         Dotfiles["Dotfiles editor / git"]
     end
@@ -72,7 +72,7 @@ flowchart TB
         Screens["NSScreen / NSWorkspace<br/>display hot-plug notifications"]
     end
 
-    subgraph Tidy["Tidy.app — LSUIElement menu-bar agent, @MainActor"]
+    subgraph Coffer["Coffer.app — LSUIElement menu-bar agent, @MainActor"]
         subgraph Presentation["Presentation — SwiftUI"]
             Popover["MenuBarExtra<br/>QuickActionsPopover"]
             Editor["Layout Editor Window<br/>760×640 · LayoutEditorView"]
@@ -82,8 +82,8 @@ flowchart TB
         subgraph Orchestration["Orchestration"]
             AppState["AppState<br/>@Observable · single source of truth"]
             EditorVM["LayoutEditorViewModel<br/>draft vs baseline · dirty tracking"]
-            URLRouter["TidyURLCommandRouter<br/>tidy://apply · span · rotate · snap · shield · undo"]
-            MCP["TidyMCPDispatcher<br/>topology · tether · stage · focus · restore"]
+            URLRouter["CofferURLCommandRouter<br/>coffer://apply · span · rotate · snap · shield · undo"]
+            MCP["CofferMCPDispatcher<br/>topology · tether · stage · focus · restore"]
         end
 
         subgraph Domain["Domain core — pure, testable"]
@@ -105,10 +105,10 @@ flowchart TB
             Overlay["ScreenOverlayPreviewController<br/>physical-monitor preview"]
         end
 
-        ConfigStore["TidyConfigStore<br/>validate → atomic write → last-known-good"]
+        ConfigStore["CofferConfigStore<br/>validate → atomic write → last-known-good"]
     end
 
-    subgraph Disk["~/.config/tidy/"]
+    subgraph Disk["~/.config/coffer/"]
         ConfigJSON["config.json"]
         LayoutJSON["layouts/&lt;id&gt;.json"]
         Backup["backups/last-known-good/"]
@@ -116,7 +116,7 @@ flowchart TB
 
     User --> Popover
     User --> Editor
-    CLI -->|"open -g tidy://…"| URLRouter
+    CLI -->|"open -g coffer://…"| URLRouter
     Agent --> MCP
     Dotfiles -.->|"external edit"| LayoutJSON
 
@@ -159,7 +159,7 @@ return values out. They never touch Accessibility. That's what makes the
 interesting logic — geometry, matching, reflow — unit-testable with a fake
 `WindowManaging` instead of a rack of real windows.
 
-**`AppState` as the only orchestrator.** The SwiftUI views, the `tidy://`
+**`AppState` as the only orchestrator.** The SwiftUI views, the `coffer://`
 URL router, and the agent dispatcher all call the same `AppState` methods
 a button click calls. Automation can't bypass permission checks, undo
 capture, or outcome reporting, because there's no second path to the
@@ -167,7 +167,7 @@ window manager.
 
 ## 3. The gapless invariant: geometry you can prove
 
-A Tidy layout is a set of zones in **normalized coordinates** (`0…1` in
+A Coffer layout is a set of zones in **normalized coordinates** (`0…1` in
 both axes) over the display's *usable* frame — the area left after the
 menu bar and Dock. Normalized geometry is what lets one layout survive a
 move from a 1512pt laptop panel to a 1920×1080 Dell: the layout describes
@@ -192,10 +192,10 @@ enforced twice, for two different reasons:
 That second enforcement is what makes the dotfiles story below safe to
 offer at all.
 
-## 4. Your workspaces, as files: `~/.config/tidy/`
+## 4. Your workspaces, as files: `~/.config/coffer/`
 
 ```text
-~/.config/tidy/
+~/.config/coffer/
 ├── config.json            # preferences, shortcuts, layout order, active setup
 ├── layouts/<id>.json      # one file per workspace
 └── backups/last-known-good/
@@ -209,7 +209,7 @@ save the whole library is snapshotted to `backups/last-known-good/`.
 The interesting part is the *inbound* direction. Power users will edit
 these files in their editor and `git pull` them on another machine, and
 some of those edits will be wrong. So external changes are picked up on
-app activation through a small state machine in `TidyConfigStore`:
+app activation through a small state machine in `CofferConfigStore`:
 
 - **Unchanged** — a 16-byte-per-file signature (byte count + FNV-1a-64
   over a memory-mapped read) says nothing moved. No buffers retained, no
@@ -228,7 +228,7 @@ GUI and file are two views of one source of truth — there is no hidden
 ## 5. Displays are flaky; identity has to be layered
 
 A layout that says "the Dell on my desk" has to survive docks, adapters,
-and macOS whims. Tidy stores a `DisplayReference` (hardware UUID, name,
+and macOS whims. Coffer stores a `DisplayReference` (hardware UUID, name,
 pixel size, scale) per layout — actually two, because each layout carries
 a **Regular** target (laptop at home) and a **Work** target (desk setup),
 switchable in one click. Resolution at apply time is a three-tier ladder:
@@ -242,7 +242,7 @@ switchable in one click. Resolution at apply time is a three-tier ladder:
 Tier 1 exists because of a bug we watched happen: unplug one of two
 identical `DELL P2419H` monitors and macOS renames the survivor from
 `DELL P2419H (1)` to `DELL P2419H` while keeping its UUID. Name-based
-matching sees a brand-new display; UUID matching doesn't blink. (Tidy
+matching sees a brand-new display; UUID matching doesn't blink. (Coffer
 also listens for `didChangeScreenParametersNotification` so the UI never
 offers you a monitor you just unplugged.)
 
@@ -259,7 +259,7 @@ sequenceDiagram
     participant Coord as LayoutApplyCoordinator
     participant WM as WindowManaging<br/>(AccessibilityWindowAdapter)
     participant AX as macOS AX / WindowServer
-    participant Store as TidyConfigStore
+    participant Store as CofferConfigStore
 
     User->>UI: Click "Preflight…"
     UI->>AS: beginApplyPreflight(layout)
@@ -322,7 +322,7 @@ Key properties, each one a reaction to a real failure mode:
   preflight, it was to make it optional (ADR-005).
 - **Soft focus, not eviction.** Optionally, moved apps are brought
   forward. Apps outside the layout are never hidden, minimized, or quit.
-  For actual privacy — screen sharing, focus sessions — Tidy instead
+  For actual privacy — screen sharing, focus sessions — Coffer instead
   raises non-destructive dark `NSPanel` shields over other displays or
   marked zones, dismissible with `Esc` (ADR-007).
 
@@ -348,7 +348,7 @@ cap every element's timeout at 200ms.
 **Electron apps lie about what they are.** Obsidian and Cursor report
 `AXUnknown` subroles and keep hidden off-screen helper windows alive.
 Filter strictly for `AXStandardWindow` and you skip them entirely; accept
-everything and a ghost 500×500 window competes with the real one. Tidy
+everything and a ghost 500×500 window competes with the real one. Coffer
 rejects only system-dialog/floating subroles, enforces a 160×140 floor
 (which also filters Safari's 90pt full-screen companion window), and
 cross-checks against on-screen `CGWindowList` windows.
@@ -368,11 +368,11 @@ re-applies if the frame drifted more than 2pt.
 
 **Animations eat your writes.** Unminimizing or exiting full-screen hands
 the window to a Dock/Space animation for a few hundred milliseconds, and
-geometry writes during it are discarded. Tidy unhides, unminimizes, exits
+geometry writes during it are discarded. Coffer unhides, unminimizes, exits
 `AXFullScreen`, then re-applies on a short schedule (+0.20s…+1.05s) so the
 window lands in its zone when the animation lets go.
 
-**When Tidy is frontmost, "the focused window" is Tidy.** Clicking a snap
+**When Coffer is frontmost, "the focused window" is Coffer.** Clicking a snap
 button in our own popover made `NSWorkspace.frontmostApplication` useless.
 Focus resolution falls back through the last active external app to the
 topmost layer-0 window in `CGWindowList` z-order.
@@ -380,7 +380,7 @@ topmost layer-0 window in `CGWindowList` z-order.
 And the operational favourite: **ad-hoc signing invalidates your TCC
 grant on every rebuild.** macOS binds Accessibility trust to the binary's
 CDHash; recompile and Settings still shows the toggle on while
-`AXIsProcessTrusted()` returns false. Tidy ships a one-click
+`AXIsProcessTrusted()` returns false. Coffer ships a one-click
 *Reset & Re-Add* (`tccutil reset …`) and a permission watch that runs
 only while untrusted (ADR-008). If you develop AX tooling on macOS, you
 will meet this bug; budget for it.
@@ -393,28 +393,28 @@ stayed testable.
 
 Two automation surfaces ride on the same core:
 
-- **`tidy://` URLs + `scripts/tidy`** — `tidy apply "Code Review" work`,
-  `tidy span`, `tidy rotate`, `tidy snap leftHalf`, `tidy shield on`,
-  `tidy undo`. Raycast, Alfred, Stream Deck, and git hooks all get window
+- **`coffer://` URLs + `scripts/coffer`** — `coffer apply "Code Review" work`,
+  `coffer span`, `coffer rotate`, `coffer snap leftHalf`, `coffer shield on`,
+  `coffer undo`. Raycast, Alfred, Stream Deck, and git hooks all get window
   management without shelling out to AppleScript geometry math.
-- **Intent-level agent tools** (`TidyMCPDispatcher`) — built around how
+- **Intent-level agent tools** (`CofferMCPDispatcher`) — built around how
   coding agents actually work. An agent mid-task doesn't know which of
   three monitors holds Cursor or how to compute gapless coordinates, and
   shouldn't have to. So instead of CRUD-over-rectangles it gets
-  `tidy_inspect_desktop_topology` (the physical monitor map + what's
-  where), `tidy_tether_companion_window` (dock Simulator beside the
-  active editor at 65/35), `tidy_stage_task_workspace` (stage 1–4 apps
+  `coffer_inspect_desktop_topology` (the physical monitor map + what's
+  where), `coffer_tether_companion_window` (dock Simulator beside the
+  active editor at 65/35), `coffer_stage_task_workspace` (stage 1–4 apps
   into a valid partition, no coordinate math), focus sessions with
-  shields, and `tidy_restore_checkpoint` (put every window back). Every
+  shields, and `coffer_restore_checkpoint` (put every window back). Every
   staged apply captures the same undo transaction a human apply does —
   "restore checkpoint" *is* Undo.
 
-The design rule: agents express *intent and relative placement*; Tidy
+The design rule: agents express *intent and relative placement*; Coffer
 owns topology, geometry, and reversibility.
 
 ## 9. Testing the parts that can be tested
 
-The test suite (`TidyTests`, four suites, 29 tests — all passing) is
+The test suite (`CofferTests`, four suites, 29 tests — all passing) is
 concentrated where determinism lives: validator and store round-trips, external-edit reload
 (clean/dirty/invalid), export/import collisions, partition-engine
 operations and presets, setup-profile routing, capture, screen-block
@@ -437,8 +437,8 @@ expressed.
 - One window per app per layout; no title-regex matching (MVP scope —
   ambiguity is resolved by a human in preflight, not a heuristic).
 - One-step, in-memory undo. No history database, no accounts, no sync
-  service — git on `~/.config/tidy/` is the sync story.
-- No polling, no analytics. Idle Tidy does nothing, measurably.
+  service — git on `~/.config/coffer/` is the sync story.
+- No polling, no analytics. Idle Coffer does nothing, measurably.
 
 ## 11. Lessons, if you're building macOS window tooling
 
@@ -465,13 +465,14 @@ expressed.
 
 ```bash
 xcodegen generate
-xcodebuild -scheme Tidy -destination 'platform=macOS' -derivedDataPath build/DerivedData test
-xcodebuild -scheme Tidy -destination 'platform=macOS' -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/Tidy.app
+xcodebuild -scheme Coffer -destination 'platform=macOS' -derivedDataPath build/DerivedData test
+xcodebuild -scheme Coffer -destination 'platform=macOS' -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Debug/Coffer.app
 ```
 
 - [System architecture & sequence diagrams](ARCHITECTURE.md)
 - [Architecture decision records](ADR.md)
 - [Engineering implementation & incident report](ENGINEERING_REPORT.md)
-- [Technical field notes (11 macOS findings)](../community-notes/01-technical-field-notes.md)
+- [Part 2: matching, agents, canvas growth](ENGINEERING_BLOG_PART2.md)
+- [Technical field notes (22 macOS findings)](../community-notes/01-technical-field-notes.md)
 - [Product spec](../SPEC.md) · [PRD](../PRD.md) · [README](../README.md)

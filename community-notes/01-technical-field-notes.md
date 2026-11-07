@@ -1,9 +1,9 @@
-# Technical Field Notes — 18 Non-Obvious macOS WindowServer, Accessibility, Geometry, AirPlay, Performance & MCP Findings
+# Technical Field Notes — 22 Non-Obvious macOS WindowServer, Accessibility, Geometry, AirPlay, Performance & MCP Findings
 
-**Project:** Tidy for macOS (Native Swift / SwiftUI Workspace Manager)  
+**Project:** Coffer for macOS (Native Swift / SwiftUI Workspace Manager)  
 **Test Hardware:** Apple M3 Pro · 3 Displays (`Built-in Retina XDR` `3024×1964` at `X = 0`, `DELL P2419H (1)` `1920×1080` at `X = -1920`, `DELL P2419H (2)` `1920×1080` at `X = -3840`)  
 **Recovered via:** `/recover-community-findings`  
-**Re-recovery audit (2026-11-07):** Mined `git log` commits `9358d1a…3db9803` plus the current session. Findings 1–15 verified against current code; Findings 16–18 recovered from multi-window repo-hint disambiguation (`172a0eb`), cold-start preflight (`c22efca`), 8-tool MCP stdio server + AirPlay TV projection (`b0be099` + `tidy_project_to_airplay_tv`), and layout editor `Delete`-key + gapless sibling-merge UX (`f99db9e`). Current suite: **38 tests, all passing**.
+**Re-recovery audit (2026-11-07 evening):** Mined `git log` (`0f90cb0` + Incidents D–F in `docs/ENGINEERING_REPORT.md`) and the current session. Kept Findings 19–22. Discarded as low-signal: compact editor chrome restyle. **Overclaim check:** Finding 15's targeted `kAXRaiseAction` path is documented, but `HEAD` still calls `NSRunningApplication.activate(options: [.activateAllWindows])` from `bringApplicationToFront` / `LayoutApplyCoordinator` (`movedPIDs`). Treat 15 as diagnosed, not fully shipped. Current suite: **40 tests, all passing**.
 
 ---
 
@@ -60,7 +60,7 @@ When Safari (`PID 55846`) was on `DELL P2419H (1)`, `CGWindowListCopyWindowInfo(
 1. `Width = 1920, Height = 90` (the macOS full-screen menu/toolbar companion window)
 2. `Width = 1920, Height = 1080` (the actual Safari browser window)
 
-Because `Height = 90` passed `guard size.height >= 90`, Tidy treated Safari as a 2-window ambiguous app and defaulted to leaving it unmoved (or targeting the `90pt` bar).
+Because `Height = 90` passed `guard size.height >= 90`, Coffer treated Safari as a 2-window ambiguous app and defaulted to leaving it unmoved (or targeting the `90pt` bar).
 
 ### 3. The Root Cause
 macOS Full Screen splits the menu bar / toolbar chrome into a separate `90pt`-tall companion window at layer 0 on the full-screen Space.
@@ -95,7 +95,7 @@ When `position = (-2592, -68)` is applied while the window is still `1920px` wid
 2. Setting `kAXMinimizedAttribute = kCFBooleanFalse` (or `"AXFullScreen" = kCFBooleanFalse`) lets you immediately set `kAXPositionAttribute` and `kAXSizeAttribute` on the next line.
 
 ### 2. What Actually Happened in the Wild
-- Minimized windows were completely invisible to Tidy because `.optionOnScreenOnly` omits windows minimized to the Dock (and `makeDiscoveredWindow` originally rejected `kAXMinimizedAttribute == true`).
+- Minimized windows were completely invisible to Coffer because `.optionOnScreenOnly` omits windows minimized to the Dock (and `makeDiscoveredWindow` originally rejected `kAXMinimizedAttribute == true`).
 - When unminimized or exited from Full Screen, immediate `kAXPositionAttribute` / `kAXSizeAttribute` calls were swallowed during the macOS genie/scale Dock animation (`~0.35s`) or Space transition (`~0.70s`).
 
 ### 3. The Root Cause
@@ -154,13 +154,13 @@ Mixing AppKit and AX coordinates on secondary monitors with different heights (`
 Once a user enables your app in **System Settings → Privacy & Security → Accessibility**, `AXIsProcessTrusted()` will stay `true` across local Xcode rebuilds.
 
 ### 2. What Actually Happened in the Wild
-After recompiling `Tidy.app` with ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), **System Settings** still showed the **Tidy** toggle switched **ON**, yet `AXIsProcessTrusted()` returned `false`.
+After recompiling `Coffer.app` with ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), **System Settings** still showed the **Coffer** toggle switched **ON**, yet `AXIsProcessTrusted()` returned `false`.
 
 ### 3. The Root Cause
-Without a stable Apple Development / Developer ID certificate, macOS TCC binds the `kTCCServiceAccessibility` record for `app.tidy.macos` to the exact Mach-O **CDHash** of the binary that was active when the user flipped the switch. Every ad-hoc recompile produces a new CDHash, silently invalidating trust while leaving the old toggle visible in System Settings.
+Without a stable Apple Development / Developer ID certificate, macOS TCC binds the `kTCCServiceAccessibility` record for `app.coffer.macos` to the exact Mach-O **CDHash** of the binary that was active when the user flipped the switch. Every ad-hoc recompile produces a new CDHash, silently invalidating trust while leaving the old toggle visible in System Settings.
 
 ### 4. The Fix (`AppState.swift` & `AccessibilityPermissionBannerView.swift`)
-- Added a 1-click **Reset & Re-Add** action that runs `/usr/bin/tccutil reset Accessibility app.tidy.macos` and immediately triggers `AXIsProcessTrustedWithOptions`.
+- Added a 1-click **Reset & Re-Add** action that runs `/usr/bin/tccutil reset Accessibility app.coffer.macos` and immediately triggers `AXIsProcessTrustedWithOptions`.
 - Added a lightweight 1-second permission watcher that runs **only while `isAccessibilityTrusted == false`** and invalidates the instant permission is granted.
 
 ---
@@ -179,14 +179,14 @@ When applying a saved layout, enumerate `NSWorkspace.shared.runningApplications`
 
 ### 4. The Fix (`WindowManaging.swift` & `LayoutApplyCoordinator.swift`)
 - Pass `bundleIdentifiers: Set<String>?` into `enumerateEligibleWindows(bundleIdentifiers:)` during preflight, apply, and undo so `NSWorkspace.shared.runningApplications` is filtered in-process **before** creating any `AXUIElement` handle (reducing scanned apps from `50` to `4` for a 2-app layout — a **92% IPC reduction**).
-- Call `AXUIElementSetMessagingTimeout(appElement, 0.20)` (`200ms` max timeout vs. `6.0s` default) on every `AXUIElement` application handle so a hung app can never stall Tidy.
+- Call `AXUIElementSetMessagingTimeout(appElement, 0.20)` (`200ms` max timeout vs. `6.0s` default) on every `AXUIElement` application handle so a hung app can never stall Coffer.
 
 ---
 
 ## Finding 10 — Memory-Mapped 64-Bit FNV-1a File Stamps vs. Retaining Full JSON Buffers
 
 ### 1. The Naive Assumption
-To detect whether a user edited `~/.config/tidy/` externally in their dotfiles editor, store a `DiskSignature` dictionary of `[String: Data]` and compare `Data(contentsOf: url)` on app activation.
+To detect whether a user edited `~/.config/coffer/` externally in their dotfiles editor, store a `DiskSignature` dictionary of `[String: Data]` and compare `Data(contentsOf: url)` on app activation.
 
 ### 2. What Actually Happened in the Wild
 Storing `[String: Data]` in `lastObservedSignature` retained duplicate heap copies of every layout file's raw JSON bytes for the lifetime of the app and allocated fresh heap `Data` buffers on every activation check.
@@ -194,7 +194,7 @@ Storing `[String: Data]` in `lastObservedSignature` retained duplicate heap copi
 ### 3. The Root Cause
 Full-buffer equality (`Data == Data`) requires keeping the entire previous file payload resident in memory purely for change detection.
 
-### 4. The Fix (`TidyConfigStore.swift`)
+### 4. The Fix (`CofferConfigStore.swift`)
 - Replaced `[String: Data]` with a 16-byte `FileStamp(byteCount: Int, fnv1a64: UInt64)` computed over `Data(contentsOf: url, options: .mappedIfSafe)`—shrinking persistent signature memory to **16 bytes per file** while still detecting single-character hand-edits deterministically.
 
 ---
@@ -215,15 +215,15 @@ Giving an LLM raw CRUD/coordinate tools forces it to guess rectangle math or ove
 ### 3. The Root Cause
 LLMs reason in **task intent and relative spatial relationships** (*"put Simulator beside my active editor during this test, then put everything back"*), whereas GUI models are keyed by static layout IDs and `[0, 1]` coordinate grids.
 
-### 4. The Fix (`Tidy/Core/MCP/TidyMCPTools.swift`, `TidyURLCommandRouter.swift`, `scripts/tidy-mcp` — commit `b0be099`)
-Replaced raw CRUD wrappers with topology-aware, intent-driven primitives across all 7 `TidyMCPTool` cases in `TidyMCPDispatcher`, wired via `tidy://mcp/...` URLs and exposed over JSON-RPC 2.0 stdio (`protocolVersion: "2024-11-05"`) in `scripts/tidy-mcp`:
-- `tidy_inspect_desktop_topology()` — returns the left-to-right physical monitor map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `visibleApps` per monitor) plus `minimizedAppsInDock`.
-- `tidy_tether_companion_window(anchorApp, companionApp, companionOnRight, companionRatio)` — locates the monitor holding `anchorApp` (`Cursor`), gives it `65%` (`983×957` on the `1512×957` usable Retina frame), unminimizes `companionApp` (`Simulator`) from the Dock into the right `35%` (`529×957`), and leaves all other monitors untouched. Verified in `testMCPDispatcherInspectsTopologyTethersCompanionAndRestoresCheckpoint`: `cursor-1 → (0, 25, 983×957)`, `sim-1 → (983, 25, 529×957)`, restore returns both to `(100, 100, 1200×800)` / `(200, 200, 400×800)`.
-- `tidy_stage_task_workspace(taskName, apps[], onScreen?, primaryRatio?)` — synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
-- `tidy_diagnose_layout_fit(layout, profile)` — checks assigned apps against the target monitor's usable width and known `NSWindow.minSize` limits (`OrbStack = 600px`, `Xcode = 640px`, `Cursor = 500px`), catching a `25%` (`480px`) zone on a `1920px` display before apply and returning `recommendedNormalizedWidth = 0.32` (verified in `testMCPDiagnoseLayoutFitAndSnapshotAndCodify`).
-- `tidy_focus_session(keepVisibleApps[], shieldOtherDisplays)` — stages apps and raises `ScreenBlockerController` privacy shields before browser recordings or screen shares.
-- `tidy_snapshot_and_codify(name, profile)` — captures live on-screen windows via `ScreenArrangementCapture`, validates the gapless partition, and writes `~/.config/tidy/layouts/<slug>.json`.
-- `tidy_restore_checkpoint()` — clears shields and restores exact pre-task window frames (`cursor-1`, `sim-1`) in one call.
+### 4. The Fix (`Coffer/Core/MCP/CofferMCPTools.swift`, `CofferURLCommandRouter.swift`, `scripts/coffer-mcp` — commit `b0be099`)
+Replaced raw CRUD wrappers with topology-aware, intent-driven primitives across all 7 `CofferMCPTool` cases in `CofferMCPDispatcher`, wired via `coffer://mcp/...` URLs and exposed over JSON-RPC 2.0 stdio (`protocolVersion: "2024-11-05"`) in `scripts/coffer-mcp`:
+- `coffer_inspect_desktop_topology()` — returns the left-to-right physical monitor map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `visibleApps` per monitor) plus `minimizedAppsInDock`.
+- `coffer_tether_companion_window(anchorApp, companionApp, companionOnRight, companionRatio)` — locates the monitor holding `anchorApp` (`Cursor`), gives it `65%` (`983×957` on the `1512×957` usable Retina frame), unminimizes `companionApp` (`Simulator`) from the Dock into the right `35%` (`529×957`), and leaves all other monitors untouched. Verified in `testMCPDispatcherInspectsTopologyTethersCompanionAndRestoresCheckpoint`: `cursor-1 → (0, 25, 983×957)`, `sim-1 → (983, 25, 529×957)`, restore returns both to `(100, 100, 1200×800)` / `(200, 200, 400×800)`.
+- `coffer_stage_task_workspace(taskName, apps[], onScreen?, primaryRatio?)` — synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
+- `coffer_diagnose_layout_fit(layout, profile)` — checks assigned apps against the target monitor's usable width and known `NSWindow.minSize` limits (`OrbStack = 600px`, `Xcode = 640px`, `Cursor = 500px`), catching a `25%` (`480px`) zone on a `1920px` display before apply and returning `recommendedNormalizedWidth = 0.32` (verified in `testMCPDiagnoseLayoutFitAndSnapshotAndCodify`).
+- `coffer_focus_session(keepVisibleApps[], shieldOtherDisplays)` — stages apps and raises `ScreenBlockerController` privacy shields before browser recordings or screen shares.
+- `coffer_snapshot_and_codify(name, profile)` — captures live on-screen windows via `ScreenArrangementCapture`, validates the gapless partition, and writes `~/.config/coffer/layouts/<slug>.json`.
+- `coffer_restore_checkpoint()` — clears shields and restores exact pre-task window frames (`cursor-1`, `sim-1`) in one call.
 
 ---
 
@@ -270,23 +270,23 @@ The gap is a *presentation* property of a projected frame, not a property of the
 To sync workspaces with time of day or macOS Focus Modes (`Work`, `Deep Work`, `Do Not Disturb`):
 1. Run a background `Timer` polling the clock and Focus state.
 2. Check time windows with `hour >= startHour && hour < endHour`.
-3. Trigger URL-scheme automations from CLI/Shortcuts with `open "tidy://focus?mode=work"`.
+3. Trigger URL-scheme automations from CLI/Shortcuts with `open "coffer://focus?mode=work"`.
 
 ### 2. What Actually Happened in the Wild
 1. **Background timers violate the 0%-idle-CPU guarantee** and risk rearranging windows mid-keystroke when the clock strikes `17:00:00`.
 2. **Overnight coding windows (`21:00–03:00`) fail `hour >= start && hour < end`:** when `startHour = 21` and `endHour = 3` (`start > end`), `hour >= 21 && hour < 3` is mathematically impossible (`false` for all 24 hours).
-3. **`open "tidy://..."` without `-g` steals focus:** invoking a custom URL scheme from macOS Shortcuts or a terminal script activates the URL handler app by default, pulling focus away from the user's active editor right as `focusedEligibleWindow()` or soft-focus runs.
+3. **`open "coffer://..."` without `-g` steals focus:** invoking a custom URL scheme from macOS Shortcuts or a terminal script activates the URL handler app by default, pulling focus away from the user's active editor right as `focusedEligibleWindow()` or soft-focus runs.
 
 ### 3. The Root Cause
 Time intervals on `0...23` form a modular ring ($\mathbb{Z}_{24}$), not a linear interval, whenever `startHour > endHour`. And LaunchServices activates URL-scheme target apps unless `NSWorkspace.OpenConfiguration.activates = false` (or `open -g` / `--background`) is specified.
 
-### 4. The Fix (`LayoutModels.swift`, `TidyURLCommandRouter.swift`, `scripts/tidy` — commit `2431bbc`)
+### 4. The Fix (`LayoutModels.swift`, `CofferURLCommandRouter.swift`, `scripts/coffer` — commit `2431bbc`)
 - **Modular hour matching (`FocusScheduleRule.matchesHour`):**
   - If `start < end`: `hour >= start && hour < end` (e.g., `09:00–17:00`).
   - If `start > end`: `hour >= start || hour < end` (e.g., `21:00–03:00` matches `23` and `1`, verified in `testFocusModeAndTimeScheduleRecommendAndTriggerLayoutWithAutoProfileSwitch`).
 - **On-demand recommendation + event-driven Shortcuts hook:**
   - Opening the menu bar evaluates `recommendedLayout(forHour:focusMode:)` on demand (`0%` idle polling) and badges the matching workspace `RECOMMENDED NOW`.
-  - macOS **Shortcuts → Personal Automation → When Focus Mode turns on** calls `open -g "tidy://focus?mode=work"` (`scripts/tidy focus work`), dispatching `TidyURLCommandRouter` in the background (`-g`) so Tidy switches `Regular ↔ Work` setup profiles, tiles windows, and raises Screen Blocking shields without stealing focus.
+  - macOS **Shortcuts → Personal Automation → When Focus Mode turns on** calls `open -g "coffer://focus?mode=work"` (`scripts/coffer focus work`), dispatching `CofferURLCommandRouter` in the background (`-g`) so Coffer switches `Regular ↔ Work` setup profiles, tiles windows, and raises Screen Blocking shields without stealing focus.
 
 ---
 
@@ -296,7 +296,7 @@ Time intervals on `0...23` form a modular ring ($\mathbb{Z}_{24}$), not a linear
 After moving a layout's matched windows into their zones, bring each moved app forward with `NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])`.
 
 ### 2. What Actually Happened in the Wild
-During live testing of layout `"trial"` on `DELL P2419H (1)` (Space `8528`), Tidy moved `iTerm2` (`wid=138741` → `(-1920, -68, 1248×525)`), `Terminal` (`wid=138793` → `(-1920, 457, 1245×519)`), and `Notes` (`wid=148039` → `(-672, -68, 672×1050)`). Immediately afterward (`03:59:05.475`–`03:59:10.051`), `WindowServer` logged `SLSSetFrontProcessWithInfo(..., options=0x100 allWindows)`:
+During live testing of layout `"trial"` on `DELL P2419H (1)` (Space `8528`), Coffer moved `iTerm2` (`wid=138741` → `(-1920, -68, 1248×525)`), `Terminal` (`wid=138793` → `(-1920, 457, 1245×519)`), and `Notes` (`wid=148039` → `(-672, -68, 672×1050)`). Immediately afterward (`03:59:05.475`–`03:59:10.051`), `WindowServer` logged `SLSSetFrontProcessWithInfo(..., options=0x100 allWindows)`:
 1. `iTerm2` had an unplaced second window `wid=138742` (`700×525` at `(-1920, -68)`) and `Terminal` had 3 unplaced windows (`wid=137720`, `wid=107659`, `wid=92767` at `(64, 396)` / `(34, 337)` on the Built-in Retina Display Space `1`). `.activateAllWindows` ordered **every** sibling window of those processes to the front across all displays.
 2. Calling `.activateAllWindows` across multiple multi-Space apps triggered a `Dock` Space transition animation (`Tracking override 'managed_display_set_is_animating' set by com.apple.dock`).
 
@@ -306,7 +306,7 @@ During live testing of layout `"trial"` on `DELL P2419H (1)` (Space `8528`), Tid
 ### 4. The Fix (`WindowManaging.swift`, `LayoutApplyCoordinator.swift` — branch `fix/soft-focus-targeted-window-raise`)
 - Added `WindowManaging.raiseWindowToFront(_ window: DiscoveredWindow)`.
 - Activate the process **without** `.activateAllWindows` (`app.activate()`), resolve the specific `AXUIElement` for the moved `DiscoveredWindow`, set `kAXMainAttribute = kCFBooleanTrue`, and fire `AXUIElementPerformAction(matchedAXWindow, kAXRaiseAction as CFString)` on **only that window**.
-- Verified by `testSoftFocusRaisesOnlyMatchedZoneWindowsWithoutOrderingUnplacedSiblingWindows`.
+- **Audit (2026-11-07 evening):** the protocol method and test named above are not on `HEAD`. Live code still tracks `movedPIDs` and calls `bringApplicationToFront` → `activate(options: [.activateAllWindows])` (`WindowManaging.swift:538`, `LayoutApplyCoordinator.swift:412`). Finding 15 is the *diagnosis*; the targeted raise is not shipped.
 
 ---
 
@@ -356,7 +356,7 @@ Multi-window zone assignment is a **stateful bipartite matching problem**:
 
 ---
 
-## Finding 18 — Wireless AirPlay / Apple TV Virtual Displays: Ephemeral Session UUIDs, Dynamic Stream Resolution Negotiation (`720p` ↔ `1080p`), & MCP TV Projection (`tidy_project_to_airplay_tv`)
+## Finding 18 — Wireless AirPlay / Apple TV Virtual Displays: Ephemeral Session UUIDs, Dynamic Stream Resolution Negotiation (`720p` ↔ `1080p`), & MCP TV Projection (`coffer_project_to_airplay_tv`)
 
 ### 1. The Naive Assumption
 1. A saved workspace bound to an external monitor by hardware `CGDisplayCreateUUIDFromDisplayID` (Tier 1) or exact `localizedName + pixelWidth + pixelHeight + scaleFactor` (Tier 2) will reconnect cleanly to an Apple TV, AirPlay 2 Smart TV, or Sidecar iPad.
@@ -367,16 +367,86 @@ Multi-window zone assignment is a **stateful bipartite matching problem**:
 2. **Compressed Wi-Fi framebuffer latency (`~30–60ms`):** Over Wi-Fi AirPlay, virtual display mode commits and cross-display `AXUIElement` frame updates can lag behind local DisplayPort monitors by 1–3 frames, occasionally outlasting a single `+75ms` verification check.
 3. **Why Universal Control & In-App Video AirPlay cannot be tiled:**
    - **AirPlay Extended Display ("Use as Separate Display"):** Mounts a real virtual `NSScreen` in `WindowServer` → **Full support** (tiling, live zone overlay, and `NSPanel` privacy shields).
-   - **AirPlay Mirroring ("Mirror Built-in Display"):** Often shifts a `16:10` MacBook (`1512×982pt`) to `16:9` (`1920×1080pt`) → **Full support** because Tidy projects normalized `[0, 1] × [0, 1]` zones rather than hardcoded pixel coordinates.
+   - **AirPlay Mirroring ("Mirror Built-in Display"):** Often shifts a `16:10` MacBook (`1512×982pt`) to `16:9` (`1920×1080pt`) → **Full support** because Coffer projects normalized `[0, 1] × [0, 1]` zones rather than hardcoded pixel coordinates.
    - **In-App Video AirPlay / Single-Window Share:** Streams a single media buffer over the network without creating an `NSScreen`.
    - **Universal Control:** Forwards HID mouse/keyboard events to a separate `iPadOS` or `macOS` kernel (requires Sidecar *"Extend Display"* to act as a Mac `NSScreen`).
 
 ### 3. The Root Cause
 Unlike wired DisplayPort/HDMI monitors with a static hardware EDID burned into the panel controller, AirPlay and Sidecar displays are network-negotiated virtual framebuffers whose session UUID and pixel dimensions vary dynamically with Wi-Fi quality and scaling mode.
 
-### 4. The Fix (`LayoutModels.swift`, `WindowManaging.swift`, `TidyMCPTools.swift`, `TidyURLCommandRouter.swift`, `scripts/tidy-mcp`)
+### 4. The Fix (`LayoutModels.swift`, `WindowManaging.swift`, `CofferMCPTools.swift`, `CofferURLCommandRouter.swift`, `scripts/coffer-mcp`)
 - **Wireless display detection & Tier 2b stream-resolution-tolerant matching:** Added `DisplayReference.isAirPlayOrWireless` and a Tier 2b wireless matcher in `DisplayGeometry.matchDisplay` that resolves AirPlay / Apple TV / Sidecar displays by `localizedName` (or single active wireless receiver) even when `displayUUID` and negotiated stream resolution (`1920×1080` ↔ `1280×720`) change across sessions, automatically projecting normalized `[0, 1]` zones onto the current stream dimensions.
 - **Dual `+75ms` and `+180ms` settle passes:** Added a second `+180ms` post-move verification pass in `AccessibilityWindowAdapter.setWindowFrame` to absorb `30–60ms` Wi-Fi framebuffer latency.
-- **8th MCP primitive (`tidy_project_to_airplay_tv` / `tidy://mcp/airplay`):** Exposed a dedicated MCP tool so AI coding agents (Cursor, Claude Code) can inspect `isAirPlayOrWireless` in `tidy_inspect_desktop_topology()` and beam 1–4 apps (Safari preview, iOS Simulator, observability dashboards, or terminal logs) onto a living-room or conference-room TV over AirPlay (`X = 1512, 640×720` each) while leaving `Cursor` untouched on the primary Mac display—and pull everything back to the Mac in one call with `tidy_restore_checkpoint()`.
+- **8th MCP primitive (`coffer_project_to_airplay_tv` / `coffer://mcp/airplay`):** Exposed a dedicated MCP tool so AI coding agents (Cursor, Claude Code) can inspect `isAirPlayOrWireless` in `coffer_inspect_desktop_topology()` and beam 1–4 apps (Safari preview, iOS Simulator, observability dashboards, or terminal logs) onto a living-room or conference-room TV over AirPlay (`X = 1512, 640×720` each) while leaving `Cursor` untouched on the primary Mac display—and pull everything back to the Mac in one call with `coffer_restore_checkpoint()`.
 - Verified by `testAirPlayTVDisplayResolutionAdaptationAndMCPProjectToAirPlayTV`.
+
+---
+
+## Finding 19 — Minimizing an `LSUIElement` Editor Window Makes `openWindow(id:)` a No-Op (and Enables TAL)
+
+### 1. The Naive Assumption
+`Window("Layout Editor", id: "coffer.layoutEditor")` plus `openWindow(id:)` always brings the editor back. Menu-bar agents don't need `disableAutomaticTermination` because they have a `MenuBarExtra`.
+
+### 2. What Actually Happened in the Wild
+At `03:59:12.982`, the user minimized the Layout Editor (`wid=160536` / `0x27318`, previously zoomed to `1512×872`). WindowServer logged `overall window state is now "hidden"`. Five seconds later (`03:59:17.990`), clicking Coffer's status item dismissed the popover without unminimizing anything, and AppKit logged `_kLSApplicationWouldBeTerminatedByTALKey=1`. Because `LSUIElement = true` (no Dock icon, `.commandsRemoved()`), the only remaining handle was a miniature tile on the *right* side of the Dock — easy to miss.
+
+### 3. The Root Cause
+SwiftUI `openWindow(id:)` is a no-op when the single-instance window already exists with `isMiniaturized == true`. And with every window hidden, AppKit's Transparent App Lifecycle (TAL) marks the process terminable unless `ProcessInfo.disableAutomaticTermination` was called. A menu-bar extra does not count as a window for TAL.
+
+### 4. The Fix (`AppState.swift`, `CofferApp.swift` — commit `0f90cb0`)
+- `deminiaturizeAndFocusEditorWindowIfNeeded()` iterates `NSApp.windows` matching `EditorWindow.id` / title `"Layout Editor"`, calls `deminiaturize(nil)` + `makeKeyAndOrderFront(nil)`, and if the frame was zoomed past `760×580` restores `620×470` and recenters.
+- `CofferAppDelegate.applicationDidFinishLaunching` calls `ProcessInfo.processInfo.disableAutomaticTermination("Coffer menu-bar agent")`.
+
+---
+
+## Finding 20 — Background `xcodebuild test` Invalidates Live TCC (`status: -67050`) and Flashes Real Monitor Overlays
+
+### 1. The Naive Assumption
+Unit tests hosted in `Coffer.app` (`TEST_HOST`) are isolated from the live debug build the user is clicking. Ad-hoc signing is fine as long as the user already granted Accessibility.
+
+### 2. What Actually Happened in the Wild
+During live testing, `tccd` revoked Accessibility mid-session: `Failed to match existing code requirement for subject app.coffer.macos and service kTCCServiceAccessibility; status: -67050`, `cdhash H"6eabac8a..."` vs `H"0c6a8eb0..."`. A second `Coffer.app` (`pid=55406`, `pid=57402`) briefly appeared with a `1920×1080` status-bar overlay (`wid=160828`) on `DELL P2419H (1)` at `03:52:17`, `04:05:14`, and `04:14:46`.
+
+### 3. The Root Cause
+1. `project.yml` hardcodes `CODE_SIGN_IDENTITY: "-"` even though Keychain has valid `Apple Development: Rexford Machu (A2T93R26XH)` certs. Every `xcodebuild` overwrites `build/DerivedData/Build/Products/Debug/Coffer.app` with a new Mach-O CDHash, which TCC binds to (Finding 8).
+2. `CofferTests` is hosted inside `Coffer.app`. `AppState.init` defaults to a real `ScreenOverlayPreviewController()`, and `testCofferURLCommandRouterAppliesRotatesSnapsAndUndoes` calling `setActiveSetupProfile(.work)` flashed a live `NSPanel` on the physical monitor.
+
+### 4. The Fix (`AppState.swift`)
+- Guard `flashZonePreviewOnPhysicalScreen` with `ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil` so hosted tests never order a real overlay.
+- Operational: run tests against an isolated `-derivedDataPath` (or sign with the stable Apple Development identity) so the live binary's CDHash is not rewritten mid-session.
+
+---
+
+## Finding 21 — Clicking the Connected-Screens Picker Must Not Mark the Layout Dirty
+
+### 1. The Naive Assumption
+Selecting a monitor in the `CONNECTED SCREENS` strip / `Screen` picker always means "retarget this layout," so mutate `draft.setTargetDisplay` and stamp `updatedAt`.
+
+### 2. What Actually Happened in the Wild
+At `04:16:40`–`04:16:42` the user clicked monitors to *preview* them (flash panels `27451`, `27452`). Opening the Workspace dropdown at `04:17:04` then presented `"Unsaved changes in '...'"` (`_NSAlertPanel` `27465` at `04:17:16`) — even when the clicked display was already the active target. Previewing screens blocked switching workspaces.
+
+### 3. The Root Cause
+`hasUnsavedChanges` is `draft != savedBaseline`. `SavedLayout` is `Equatable` and includes `updatedAt: Date`, so *any* `draft.updatedAt = Date()` makes the editor dirty even when every other field is identical. `updateTargetDisplayForActiveProfile` mutated the draft and stamped `updatedAt` unconditionally, so a no-op click (same `DisplayReference`) looked like an edit. Previewing a screen then blocked switching workspaces.
+
+### 4. The Fix (`LayoutEditorViewModel.swift`)
+- Guard `draft.resolvedTargetDisplay(for: activeSetupProfile) != display` before mutating. Preview flashes (`ScreenOverlayPreviewController`) stay side-effect-free on the saved layout.
+
+---
+
+## Finding 22 — Raising Capture from 4 to 8 Without New Partitions Silently Drops Apps 5–8 into a 2×2
+
+### 1. The Naive Assumption
+`Array(sorted.prefix(4))` plus a `default: LayoutPreset.grid2x2` branch is enough. To support more apps, just change `4` to `8`. Capture always starts a new draft; filling an existing layout means Capture-then-edit.
+
+### 2. What Actually Happened in the Wild
+A 6-app desk (Cursor, Safari, Terminal, Notes, Simulator, Obsidian) captured into **4 zones**. Apps 5 and 6 were dropped, not placed. `default` sent every `count >= 4` through the same 2×2. Raycast's Create Layout ceiling is 8 windows/display — Coffer's canvas could already hold 8+ zones, but Capture could not produce them. Separately, Capture always replaced the draft, so "put Simulator in the empty right zone of Coding" required deleting and rebuilding the layout.
+
+### 3. The Root Cause
+The gapless invariant is per-count: 5, 6, 7, and 8 apps need *different* partitions (main+2×2, 3×2, 3+4, 4×2) whose normalized rects still union to `[0,1]×[0,1]` within `LayoutValidator.epsilon = 1e-6`. A ceiling change without templates is silent data loss. Equal thirds also fail: `0.33 + 0.33 + 0.33 = 0.99`, leaving a `0.01` uncovered strip (≈ `10,000×` the epsilon) that throws `.incompleteDisplayCoverage`. And "add into current draft" is a different operation from "replace with a captured partition."
+
+### 4. The Fix (`ScreenArrangementCapture.swift`, `LayoutEditorView.swift`, `CofferMCPTools.swift`)
+- `captureCeiling = 8` with validated templates: 5 = `0.34` main + 2×2, 6 = 3×2 (`0.33/0.34/0.33` so `0.33 + 0.34 + 0.33 = 1.00`), 7 = 3-top + 4-bottom, 8 = 4×2. Editor canvas remains uncapped.
+- `fillUnassignedZones` assigns spatially sorted unassigned apps into empty, non-blocked zones **without changing zone rects** (Add Visible Windows).
+- MCP `coffer_stage_task_workspace` uses the same 5–8 templates (`prefix(8)`).
+- Verified by `testCaptureCeilingEightProducesValidGaplessPartitionsAndDoesNotDropAppsFiveThroughEight` (9th app `com.apple.Music` excluded) and `testAddVisibleWindowsFillsEmptyZonesWithoutReplacingThePartition` (2-column Coding, Simulator fills `zone-right`, rects unchanged). Suite: **40 tests, all passing**.
 
