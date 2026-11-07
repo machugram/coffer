@@ -1,0 +1,90 @@
+import Foundation
+
+/// Parses and executes `tidy://` URL commands from the CLI (`scripts/tidy`), Raycast, Alfred, Stream Deck, or git hooks.
+///
+/// Supported URLs:
+/// - `tidy://apply?name=tria&profile=work` (or `tidy://apply/tria`)
+/// - `tidy://span?profile=work`
+/// - `tidy://rotate`
+/// - `tidy://snap?placement=leftHalf`
+/// - `tidy://shield?active=true` (or `tidy://shield` to toggle)
+/// - `tidy://undo`
+@MainActor
+enum TidyURLCommandRouter {
+    @discardableResult
+    static func handle(_ url: URL, appState: AppState) -> Bool {
+        guard url.scheme?.lowercased() == "tidy" else { return false }
+
+        let command = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let queryItems = components?.queryItems ?? []
+
+        func param(_ key: String) -> String? {
+            queryItems.first(where: { $0.name.caseInsensitiveCompare(key) == .orderedSame })?.value
+        }
+
+        if let profileStr = param("profile"),
+           let profile = SetupProfile(rawValue: profileStr.lowercased()) {
+            appState.setActiveSetupProfile(profile)
+        }
+
+        switch command {
+        case "apply":
+            let pathName = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let targetName = param("name") ?? (pathName.isEmpty ? nil : pathName)
+            if let targetName,
+               let matched = appState.layouts.first(where: {
+                   $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                       .caseInsensitiveCompare(targetName.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame ||
+                   $0.id.caseInsensitiveCompare(targetName) == .orderedSame
+               }) {
+                appState.selectLayout(id: matched.id, forceDiscardUnsaved: true)
+                _ = appState.applyLayoutImmediately(matched)
+                return true
+            }
+            _ = appState.applyLayoutImmediately()
+            return true
+
+        case "span":
+            _ = appState.applyAllScreensForActiveSetup()
+            return true
+
+        case "rotate":
+            _ = appState.rotateActiveLayoutAndApply()
+            return true
+
+        case "snap":
+            if let raw = param("placement") ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).nilIfEmpty,
+               let placement = QuickPlacement(rawValue: raw) {
+                _ = appState.performQuickPlacement(placement)
+                return true
+            }
+            return false
+
+        case "shield":
+            if let activeStr = param("active")?.lowercased() {
+                if activeStr == "true" || activeStr == "1" {
+                    appState.activateScreenBlocking()
+                } else {
+                    appState.deactivateScreenBlocking()
+                }
+            } else {
+                appState.toggleScreenBlocking()
+            }
+            return true
+
+        case "undo":
+            _ = appState.undoLastLayoutApplication()
+            return true
+
+        default:
+            return false
+        }
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
+    }
+}

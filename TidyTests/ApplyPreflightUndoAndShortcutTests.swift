@@ -446,4 +446,47 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(fake.movedFrames["saf-1"], initialSafari)
         XCTAssertEqual(fake.movedFrames["obs-1"], initialObsidian)
     }
+
+    func testTidyURLCommandRouterAppliesRotatesSnapsAndUndoes() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        var layout = SavedLayout.starterTwoColumn(id: "cli-test", name: "tria", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: "zone-left",
+            in: &layout
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian"),
+            toZone: "zone-right",
+            in: &layout
+        )
+        try state.saveLayout(layout)
+
+        let origSafari = CGRect(x: 20, y: 40, width: 600, height: 500)
+        let origObsidian = CGRect(x: 300, y: 120, width: 600, height: 500)
+
+        fake.windows = [
+            DiscoveredWindow(id: "s1", processIdentifier: 1, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: origSafari, isFrontmostApp: true),
+            DiscoveredWindow(id: "o1", processIdentifier: 2, bundleIdentifier: "md.obsidian", appDisplayName: "Obsidian", disambiguationLabel: "Obsidian", frame: origObsidian, isFrontmostApp: false),
+        ]
+        fake.focusedWindow = fake.windows[0]
+
+        // 1) tidy://apply?name=tria&profile=work
+        XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://apply?name=tria&profile=work")), appState: state))
+        XCTAssertEqual(state.activeSetupProfile, .work)
+        XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 0, y: 25, width: 756, height: 957))
+        XCTAssertEqual(fake.movedFrames["o1"], CGRect(x: 756, y: 25, width: 756, height: 957))
+
+        // 2) tidy://rotate swaps Left (Safari) and Right (Obsidian) and re-applies
+        XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://rotate")), appState: state))
+        XCTAssertEqual(fake.movedFrames["o1"], CGRect(x: 0, y: 25, width: 756, height: 957))
+        XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 756, y: 25, width: 756, height: 957))
+
+        // 3) tidy://snap?placement=centered
+        XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://snap?placement=centered")), appState: state))
+        XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 302, y: 216, width: 907, height: 574))
+    }
 }

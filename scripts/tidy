@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# tidy — CLI companion for Tidy for macOS (triggers tidy:// URL commands)
+#
+# Usage:
+#   tidy apply [layout-name] [regular|work]
+#   tidy span [regular|work]
+#   tidy rotate
+#   tidy snap <leftHalf|rightHalf|topHalf|bottomHalf|topLeft|topRight|bottomLeft|bottomRight|centered>
+#   tidy shield [on|off|toggle]
+#   tidy undo
+
+set -euo pipefail
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  apply)
+    name="${1:-}"
+    profile="${2:-}"
+    url="tidy://apply"
+    if [[ -n "$name" && -n "$profile" ]]; then
+      open -g "${url}?name=${name}&profile=${profile}"
+    elif [[ -n "$name" ]]; then
+      open -g "${url}?name=${name}"
+    else
+      open -g "$url"
+    fi
+    ;;
+  span)
+    profile="${1:-}"
+    if [[ -n "$profile" ]]; then
+      open -g "tidy://span?profile=${profile}"
+    else
+      open -g "tidy://span"
+    fi
+    ;;
+  rotate)
+    open -g "tidy://rotate"
+    ;;
+  snap)
+    placement="${1:-leftHalf}"
+    open -g "tidy://snap?placement=${placement}"
+    ;;
+  shield)
+    mode="${1:-toggle}"
+    case "$mode" in
+      on|true|1) open -g "tidy://shield?active=true" ;;
+      off|false|0) open -g "tidy://shield?active=false" ;;
+      *) open -g "tidy://shield" ;;
+    esac
+    ;;
+  undo)
+    open -g "tidy://undo"
+    ;;
+  *)
+    cat <<EOF
+Tidy CLI — Workspace & Window Manager for macOS
+
+Commands:
+  tidy apply [name] [regular|work]   Apply a saved layout (or current layout)
+  tidy span [regular|work]           Arrange all connected monitors at once
+  tidy rotate                        Rotate apps clockwise across zones & apply
+  tidy snap <placement>              Snap focused window (leftHalf, rightHalf, centered, ...)
+  tidy shield [on|off|toggle]        Toggle non-destructive Screen Blocking shield
+  tidy undo                          Restore window positions from the last apply
+EOF
+    ;;
+esac

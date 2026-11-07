@@ -16,6 +16,9 @@ struct TidyApp: App {
                     minHeight: EditorWindow.minHeight,
                     idealHeight: EditorWindow.idealHeight
                 )
+                .onOpenURL { url in
+                    _ = TidyURLCommandRouter.handle(url, appState: appState)
+                }
         }
         .windowStyle(.automatic)
         .windowResizability(.contentSize)
