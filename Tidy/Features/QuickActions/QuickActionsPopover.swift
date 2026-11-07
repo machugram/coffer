@@ -179,10 +179,17 @@ struct QuickActionsPopover: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button("Apply…") {
+                    Button("Preview") {
                         appState.selectLayout(id: layout.id, forceDiscardUnsaved: true)
                         appState.beginApplyPreflight(for: layout)
                         openEditor()
+                    }
+                    .controlSize(.small)
+
+                    Button("Apply") {
+                        appState.selectLayout(id: layout.id, forceDiscardUnsaved: true)
+                        appState.applyLayoutImmediately(layout)
+                        dismiss()
                     }
                     .controlSize(.small)
                     .buttonStyle(.borderedProminent)

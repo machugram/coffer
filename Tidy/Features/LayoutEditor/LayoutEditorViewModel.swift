@@ -249,12 +249,19 @@ final class LayoutEditorViewModel {
 
     func assignAppToSelectedZone(_ app: AssignedApp) {
         guard let zoneID = selectedZone?.id else { return }
-        assignApp(app, toZone: zoneID)
+        assignApp(app, toZone: zoneID, advanceSelectionToNextUnassigned: true)
     }
 
-    func assignApp(_ app: AssignedApp, toZone zoneID: String) {
+    func assignApp(_ app: AssignedApp, toZone zoneID: String, advanceSelectionToNextUnassigned: Bool = false) {
         ZonePartitionEngine.assignApp(app, toZone: zoneID, in: &draft)
-        selectedZoneID = zoneID
+        if advanceSelectionToNextUnassigned,
+           let nextUnassigned = draft.zones.first(where: { z in
+               !z.isScreenBlocked && ZonePartitionEngine.assignedApp(forZone: z.id, in: draft) == nil
+           }) {
+            selectedZoneID = nextUnassigned.id
+        } else {
+            selectedZoneID = zoneID
+        }
         trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: draft)
         draft.updatedAt = Date()
         errorBanner = nil

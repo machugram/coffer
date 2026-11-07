@@ -273,6 +273,53 @@ final class AppState {
         beginApplyPreflight(for: editor.draft)
     }
 
+    /// Direct one-click apply from the editor or menu bar:
+    /// Auto-selects the primary/largest window when an app has multiple windows and executes immediately with full Undo capture.
+    @discardableResult
+    func applyLayoutImmediately(_ layout: SavedLayout? = nil) -> LayoutApplyExecutionReport? {
+        let targetLayout: SavedLayout
+        if let layout {
+            targetLayout = layout
+        } else {
+            if editor.hasUnsavedChanges {
+                guard saveCurrentDraft() else { return nil }
+            }
+            targetLayout = editor.draft
+        }
+
+        refreshPermissionStatus()
+        guard isAccessibilityTrusted else {
+            let msg = WindowMoveOutcome.permissionMissing.summaryText
+            editor.errorBanner = msg
+            selectedQuickActionMessage = msg
+            return nil
+        }
+
+        var plan = LayoutApplyCoordinator.buildPreflightPlan(
+            for: targetLayout,
+            profile: activeSetupProfile,
+            defaultSoftFocus: library.config.preferences.softFocusByDefault,
+            windowManager: windowManager
+        )
+
+        // For direct apply, automatically pick the largest window for any multi-window app so it doesn't silently skip.
+        for idx in plan.items.indices {
+            if case .ambiguous(let app, let candidates, let selectedID, let rect) = plan.items[idx].status,
+               selectedID == nil,
+               let primary = candidates.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
+                plan.items[idx].status = .ambiguous(
+                    app: app,
+                    candidates: candidates,
+                    selectedWindowID: primary.id,
+                    targetFrame: rect
+                )
+            }
+        }
+
+        activePreflightPlan = plan
+        return confirmAndExecutePreflight()
+    }
+
     func beginApplyPreflight(for layout: SavedLayout) {
         refreshPermissionStatus()
         guard isAccessibilityTrusted else {

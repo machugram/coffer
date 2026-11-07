@@ -882,14 +882,19 @@ struct LayoutEditorView: View {
             }
             .keyboardShortcut("s", modifiers: [.command])
 
-            Button {
+            Button("Preflight…") {
                 appState.beginApplyPreflightForCurrentDraft()
+            }
+            .help("Inspect target display, missing apps, and choose among multiple windows before applying")
+
+            Button {
+                appState.applyLayoutImmediately()
             } label: {
-                Label("Review & Apply…", systemImage: "play.fill")
+                Label("Apply Now", systemImage: "play.fill")
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.return, modifiers: [.command])
-            .help("Open no-side-effect apply preflight to verify windows and target display before moving anything")
+            .help("Arrange assigned app windows on the target screen immediately (with 1-click Undo)")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
