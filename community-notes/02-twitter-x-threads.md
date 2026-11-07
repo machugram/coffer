@@ -127,3 +127,10 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 > 2. Inset every window by 10pt on all sides → interior gutters come out 20pt, edges 10pt.
 >
 > Fix: keep zones gapless in `[0, 1]`, apply the gap only when projecting to pixels — full `gap` at screen edges, `gap/2` on interior edges. On `1000×800` with `gap: 10`: `(10, 10, 485×780)` + `(505, 10, 485×780)`. Gutter = margin = 10pt.
+
+### Standalone Post 7 (Zero-Polling Focus Mode Sync & the `open -g` URL Scheme Trick)
+> Three traps when syncing a macOS window manager with Focus Modes & time-of-day schedules:
+>
+> 1. Polling the clock/Focus state on a timer burns idle CPU and hijacks windows mid-keystroke.
+> 2. Naive `hour >= start && hour < end` breaks on overnight coding schedules like `21:00–03:00` (`start > end` → needs `hour >= start || hour < end`).
+> 3. Triggering `open "tidy://focus?mode=work"` from macOS Shortcuts steals focus from your active app unless you pass `-g` (`open -g`), which dispatches `onOpenURL` in the background while keeping your editor frontmost.

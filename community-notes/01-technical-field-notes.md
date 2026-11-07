@@ -1,4 +1,4 @@
-# Technical Field Notes — 13 Non-Obvious macOS WindowServer, Accessibility, Performance & MCP Findings
+# Technical Field Notes — 14 Non-Obvious macOS WindowServer, Accessibility, Performance & MCP Findings
 
 **Project:** Tidy for macOS (Native Swift / SwiftUI Workspace Manager)  
 **Test Hardware:** Apple M3 Pro · 3 Displays (`Built-in Retina XDR` `3024×1964` at `X = 0`, `DELL P2419H (1)` `1920×1080` at `X = -1920`, `DELL P2419H (2)` `1920×1080` at `X = -3840`)  
@@ -259,5 +259,32 @@ The gap is a *presentation* property of a projected frame, not a property of the
 - Zones on disk stay gapless; `SavedLayout.windowGapPoints` (clamped `0…24`) is applied only during projection.
 - Per edge: if the zone touches the display boundary (`minX <= 1e-3` / `maxX >= 1 - 1e-3`), inset the full `gap`; on interior edges inset `gap * 0.5`, so two neighbours sum to exactly one gutter.
 - Verified by `testWindowGapPointsAppliesUniformOuterMarginsAndInnerGutter` on a `1000×800` usable frame with `gapPoints: 10`: left half → `(10, 10, 485×780)`, right half → `(505, 10, 485×780)`, interior gutter `505 - 495 = 10pt` — identical to the outer margin.
+
+---
+
+## Finding 14 — Zero-Polling Focus Mode & Overnight Time-Window Sync (`open -g` + Midnight Wrap-Around)
+
+### 1. The Naive Assumption
+To sync workspaces with time of day or macOS Focus Modes (`Work`, `Deep Work`, `Do Not Disturb`):
+1. Run a background `Timer` polling the clock and Focus state.
+2. Check time windows with `hour >= startHour && hour < endHour`.
+3. Trigger URL-scheme automations from CLI/Shortcuts with `open "tidy://focus?mode=work"`.
+
+### 2. What Actually Happened in the Wild
+1. **Background timers violate the 0%-idle-CPU guarantee** and risk rearranging windows mid-keystroke when the clock strikes `17:00:00`.
+2. **Overnight coding windows (`21:00–03:00`) fail `hour >= start && hour < end`:** when `startHour = 21` and `endHour = 3` (`start > end`), `hour >= 21 && hour < 3` is mathematically impossible (`false` for all 24 hours).
+3. **`open "tidy://..."` without `-g` steals focus:** invoking a custom URL scheme from macOS Shortcuts or a terminal script activates the URL handler app by default, pulling focus away from the user's active editor right as `focusedEligibleWindow()` or soft-focus runs.
+
+### 3. The Root Cause
+Time intervals on `0...23` form a modular ring ($\mathbb{Z}_{24}$), not a linear interval, whenever `startHour > endHour`. And LaunchServices activates URL-scheme target apps unless `NSWorkspace.OpenConfiguration.activates = false` (or `open -g` / `--background`) is specified.
+
+### 4. The Fix (`LayoutModels.swift`, `TidyURLCommandRouter.swift`, `scripts/tidy` — commit `2431bbc`)
+- **Modular hour matching (`FocusScheduleRule.matchesHour`):**
+  - If `start < end`: `hour >= start && hour < end` (e.g., `09:00–17:00`).
+  - If `start > end`: `hour >= start || hour < end` (e.g., `21:00–03:00` matches `23` and `1`, verified in `testFocusModeAndTimeScheduleRecommendAndTriggerLayoutWithAutoProfileSwitch`).
+- **On-demand recommendation + event-driven Shortcuts hook:**
+  - Opening the menu bar evaluates `recommendedLayout(forHour:focusMode:)` on demand (`0%` idle polling) and badges the matching workspace `RECOMMENDED NOW`.
+  - macOS **Shortcuts → Personal Automation → When Focus Mode turns on** calls `open -g "tidy://focus?mode=work"` (`scripts/tidy focus work`), dispatching `TidyURLCommandRouter` in the background (`-g`) so Tidy switches `Regular ↔ Work` setup profiles, tiles windows, and raises Screen Blocking shields without stealing focus.
+
 
 
