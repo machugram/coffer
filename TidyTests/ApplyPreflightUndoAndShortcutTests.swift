@@ -633,4 +633,73 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         let report = try XCTUnwrap(state.confirmAndExecutePreflight())
         XCTAssertEqual(report.movedOutcomes.count, 2)
     }
+
+    func testMCPDiagnoseLayoutFitAndSnapshotAndCodify() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let dell = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "dell-1080p",
+                localizedName: "DELL P2419H",
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: 0, y: 0, width: 1920, height: 1050),
+            fullFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [dell]
+        let state = AppState(configStore: store, windowManager: fake)
+        let mcp = TidyMCPDispatcher(appState: state)
+
+        // 1) Diagnose a 25% (480px) zone assigned to OrbStack (600px min-width) on a 1920px display.
+        var tightLayout = SavedLayout.starterTwoColumn(id: "tight", name: "Tight", display: dell.reference)
+        tightLayout.zones = [
+            LayoutZone(id: "zone-left", label: "Left", order: 0, rect: NormalizedRect(x: 0, y: 0, width: 0.25, height: 1)),
+            LayoutZone(id: "zone-right", label: "Right", order: 1, rect: NormalizedRect(x: 0.25, y: 0, width: 0.75, height: 1)),
+        ]
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "dev.kdrag0n.MacVirt", displayName: "OrbStack"),
+            toZone: "zone-left",
+            in: &tightLayout
+        )
+
+        let diagnosis = mcp.diagnoseLayoutFit(for: tightLayout)
+        XCTAssertTrue(diagnosis.isGaplessValid)
+        XCTAssertEqual(diagnosis.issues.count, 1)
+        XCTAssertEqual(diagnosis.issues[0].plannedWidthPx, 480)
+        XCTAssertEqual(diagnosis.issues[0].actualClampedWidthPx, 600)
+        XCTAssertEqual(diagnosis.issues[0].recommendedNormalizedWidth, 0.32, accuracy: 0.01)
+
+        // 2) Snapshot and codify live windows into ~/.config/tidy/layouts/agent-rig.json
+        fake.windows = [
+            DiscoveredWindow(
+                id: "c1",
+                processIdentifier: 10,
+                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
+                appDisplayName: "Cursor",
+                disambiguationLabel: "Cursor",
+                frame: CGRect(x: 0, y: 0, width: 1150, height: 1050),
+                isFrontmostApp: true
+            ),
+            DiscoveredWindow(
+                id: "s1",
+                processIdentifier: 20,
+                bundleIdentifier: "com.apple.Safari",
+                appDisplayName: "Safari",
+                disambiguationLabel: "Safari",
+                frame: CGRect(x: 1150, y: 0, width: 770, height: 1050),
+                isFrontmostApp: false
+            ),
+        ]
+
+        let codified = try XCTUnwrap(mcp.snapshotAndCodify(name: "Agent Rig", profile: .work))
+        XCTAssertEqual(codified.id, "agent-rig")
+        XCTAssertNoThrow(try LayoutValidator.validate(codified))
+        XCTAssertTrue(state.layouts.contains(where: { $0.id == "agent-rig" }))
+
+        // 3) Verify tidy://mcp/diagnose URL route
+        XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://mcp/diagnose?name=Agent%20Rig")), appState: state))
+    }
 }

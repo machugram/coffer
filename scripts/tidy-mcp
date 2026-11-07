@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""
+tidy-mcp — Local Model Context Protocol (MCP) stdio JSON-RPC 2.0 server for Tidy for macOS.
+
+Exposes Tidy's 7 spatial workspace tools to Cursor, Claude Code, Codex, and Windsurf:
+  - tidy_inspect_desktop_topology
+  - tidy_stage_task_workspace
+  - tidy_tether_companion_window
+  - tidy_diagnose_layout_fit
+  - tidy_focus_session
+  - tidy_snapshot_and_codify
+  - tidy_restore_checkpoint
+
+Reads ~/.config/tidy/ directly and triggers Tidy.app via tidy:// URL commands.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+CONFIG_ROOT = Path(os.environ.get("TIDY_CONFIG_DIR", os.path.expanduser("~/.config/tidy")))
+
+KNOWN_MIN_WIDTHS = {
+    "dev.kdrag0n.macvirt": 600,
+    "com.apple.dt.xcode": 640,
+    "com.todesktop.230313mzl4w4u92": 500,
+    "com.apple.safari": 500,
+}
+
+TOOLS = [
+    {
+        "name": "tidy_inspect_desktop_topology",
+        "description": "Returns the active Regular/Work setup profile, saved workspaces in ~/.config/tidy/, and target display mappings.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "tidy_tether_companion_window",
+        "description": "Docks a companion app (Simulator, Safari, Terminal) beside the active anchor app (e.g. Cursor) at a chosen split ratio.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "anchorBundleID": {"type": "string", "default": "com.todesktop.230313mzl4w4u92"},
+                "companionBundleID": {"type": "string"},
+                "companionRatio": {"type": "number", "default": 0.35},
+                "companionOnRight": {"type": "boolean", "default": True},
+            },
+            "required": ["companionBundleID"],
+        },
+    },
+    {
+        "name": "tidy_stage_task_workspace",
+        "description": "Stages 1-4 apps into a validated gapless partition without requiring coordinate math from the agent.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "taskName": {"type": "string"},
+                "bundleIDs": {"type": "array", "items": {"type": "string"}},
+                "primaryRatio": {"type": "number", "default": 0.55},
+            },
+            "required": ["taskName", "bundleIDs"],
+        },
+    },
+    {
+        "name": "tidy_diagnose_layout_fit",
+        "description": "Checks a saved layout's zones against its target monitor width to detect min-width clamping overflow.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layoutName": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "tidy_focus_session",
+        "description": "Activates a Tidy Focus Mode (work, deep-work, dnd, personal, evening) and optional screen-blocking shields.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "default": "work"},
+            },
+        },
+    },
+    {
+        "name": "tidy_snapshot_and_codify",
+        "description": "Captures live windows on the active display into a validated gapless layout file under ~/.config/tidy/layouts/.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "tidy_restore_checkpoint",
+        "description": "Clears active Screen Blocking shields and restores exact pre-task window frames from the last apply.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+]
+
+
+def load_config_and_layouts():
+    config = {}
+    config_file = CONFIG_ROOT / "config.json"
+    if config_file.exists():
+        try:
+            config = json.loads(config_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    layouts = []
+    layouts_dir = CONFIG_ROOT / "layouts"
+    if layouts_dir.exists():
+        for path in sorted(layouts_dir.glob("*.json")):
+            try:
+                layouts.append(json.loads(path.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+    return config, layouts
+
+
+def open_tidy_url(url: str):
+    subprocess.run(["open", "-g", url], check=False)
+
+
+def handle_tool_call(name: str, args: dict) -> dict:
+    config, layouts = load_config_and_layouts()
+
+    if name == "tidy_inspect_desktop_topology":
+        prefs = config.get("preferences", {})
+        payload = {
+            "configDir": str(CONFIG_ROOT),
+            "activeSetupProfile": prefs.get("activeSetupProfile", "regular"),
+            "savedWorkspaces": [
+                {
+                    "id": l.get("id"),
+                    "name": l.get("name"),
+                    "zoneCount": len(l.get("zones", [])),
+                    "targetDisplay": l.get("targetDisplay", {}).get("localizedName"),
+                    "assignments": [
+                        {
+                            "zoneID": a.get("zoneID"),
+                            "bundleIdentifier": a.get("app", {}).get("bundleIdentifier"),
+                            "displayName": a.get("app", {}).get("displayName"),
+                            "windowTitleHint": a.get("windowTitleHint"),
+                            "launchTarget": a.get("launchTarget"),
+                        }
+                        for a in l.get("assignments", [])
+                    ],
+                }
+                for l in layouts
+            ],
+        }
+        return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}]}
+
+    if name == "tidy_tether_companion_window":
+        anchor = args.get("anchorBundleID", "com.todesktop.230313mzl4w4u92")
+        companion = args.get("companionBundleID", "com.apple.Safari")
+        ratio = args.get("companionRatio", 0.35)
+        right = "true" if args.get("companionOnRight", True) else "false"
+        q = urllib.parse.urlencode({"anchor": anchor, "companion": companion, "ratio": ratio, "right": right})
+        open_tidy_url(f"tidy://mcp/tether?{q}")
+        return {"content": [{"type": "text", "text": f"Tethered {companion} beside {anchor} (ratio={ratio})."}]}
+
+    if name == "tidy_stage_task_workspace":
+        task_name = args.get("taskName", "Agent Task")
+        apps = ",".join(args.get("bundleIDs", []))
+        ratio = args.get("primaryRatio", 0.55)
+        q = urllib.parse.urlencode({"name": task_name, "apps": apps, "ratio": ratio})
+        open_tidy_url(f"tidy://mcp/stage?{q}")
+        return {"content": [{"type": "text", "text": f"Staged '{task_name}' with [{apps}]."}]}
+
+    if name == "tidy_diagnose_layout_fit":
+        target_name = (args.get("layoutName") or "").lower()
+        chosen = next(
+            (l for l in layouts if str(l.get("name", "")).lower() == target_name or str(l.get("id", "")).lower() == target_name),
+            layouts[0] if layouts else None,
+        )
+        if not chosen:
+            return {"content": [{"type": "text", "text": json.dumps({"issues": [], "note": "No saved layouts found."})}]}
+
+        pixel_w = chosen.get("targetDisplay", {}).get("pixelWidth", 1920)
+        scale = chosen.get("targetDisplay", {}).get("scaleFactor", 1.0) or 1.0
+        usable_w = max(1.0, float(pixel_w) / float(scale))
+        zones_by_id = {z.get("id"): z for z in chosen.get("zones", [])}
+        issues = []
+        for a in chosen.get("assignments", []):
+            z = zones_by_id.get(a.get("zoneID"))
+            if not z:
+                continue
+            bundle = str(a.get("app", {}).get("bundleIdentifier", "")).lower()
+            planned_px = round(float(z.get("rect", {}).get("width", 0.5)) * usable_w)
+            min_w = KNOWN_MIN_WIDTHS.get(bundle)
+            if min_w and min_w > planned_px:
+                issues.append(
+                    {
+                        "zoneID": z.get("id"),
+                        "zoneLabel": z.get("label"),
+                        "appName": a.get("app", {}).get("displayName"),
+                        "plannedWidthPx": planned_px,
+                        "actualClampedWidthPx": min_w,
+                        "recommendedNormalizedWidth": round((min_w / usable_w) + 0.005, 2),
+                    }
+                )
+        result = {
+            "layoutName": chosen.get("name"),
+            "targetScreenName": chosen.get("targetDisplay", {}).get("localizedName"),
+            "issues": issues,
+        }
+        return {"content": [{"type": "text", "text": json.dumps(result, indent=2)}]}
+
+    if name == "tidy_focus_session":
+        mode = args.get("mode", "work")
+        q = urllib.parse.urlencode({"mode": mode})
+        open_tidy_url(f"tidy://focus?{q}")
+        return {"content": [{"type": "text", "text": f"Activated Tidy Focus Mode '{mode}'."}]}
+
+    if name == "tidy_snapshot_and_codify":
+        snap_name = args.get("name", "Agent Snapshot")
+        q = urllib.parse.urlencode({"name": snap_name})
+        open_tidy_url(f"tidy://mcp/snapshot?{q}")
+        return {"content": [{"type": "text", "text": f"Captured and codified '{snap_name}' into ~/.config/tidy/layouts/."}]}
+
+    if name == "tidy_restore_checkpoint":
+        open_tidy_url("tidy://mcp/restore")
+        return {"content": [{"type": "text", "text": "Restored pre-task checkpoint and cleared shields."}]}
+
+    return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
+
+
+def main():
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+
+        method = msg.get("method")
+        req_id = msg.get("id")
+
+        if method == "initialize":
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "tidy-mcp", "version": "1.0.0"},
+                },
+            }
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+        elif method == "ping":
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {}}) + "\n")
+            sys.stdout.flush()
+        elif method == "tools/list":
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}) + "\n")
+            sys.stdout.flush()
+        elif method == "tools/call":
+            params = msg.get("params", {})
+            result = handle_tool_call(params.get("name", ""), params.get("arguments", {}) or {})
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

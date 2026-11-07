@@ -88,6 +88,61 @@ enum TidyURLCommandRouter {
             _ = appState.undoLastLayoutApplication()
             return true
 
+        case "mcp":
+            let action = (param("tool") ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
+            let dispatcher = TidyMCPDispatcher(appState: appState)
+            switch action {
+            case "tether", "tidy_tether_companion_window":
+                let anchorBundle = param("anchor") ?? "com.todesktop.230313mzl4w4u92"
+                let anchorName = param("anchorName") ?? anchorBundle
+                let companionBundle = param("companion") ?? "com.apple.Safari"
+                let companionName = param("companionName") ?? companionBundle
+                let ratio = param("ratio").flatMap(Double.init) ?? 0.35
+                let onRight = (param("right")?.lowercased() != "false")
+                _ = dispatcher.tetherCompanionWindow(
+                    anchorApp: AssignedApp(bundleIdentifier: anchorBundle, displayName: anchorName),
+                    companionApp: AssignedApp(bundleIdentifier: companionBundle, displayName: companionName),
+                    companionOnRight: onRight,
+                    companionRatio: ratio
+                )
+                return true
+
+            case "stage", "tidy_stage_task_workspace":
+                let taskName = param("name") ?? "Agent Task"
+                let rawApps = param("apps") ?? ""
+                let apps = rawApps
+                    .split(separator: ",")
+                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .map { AssignedApp(bundleIdentifier: $0, displayName: $0) }
+                let ratio = param("ratio").flatMap(Double.init) ?? 0.55
+                _ = dispatcher.stageTaskWorkspace(taskName: taskName, apps: apps, primaryRatio: ratio)
+                return true
+
+            case "snapshot", "tidy_snapshot_and_codify":
+                let name = param("name") ?? "Agent Snapshot"
+                return dispatcher.snapshotAndCodify(name: name) != nil
+
+            case "diagnose", "tidy_diagnose_layout_fit":
+                let target = param("name").flatMap { name in
+                    appState.layouts.first { $0.name.caseInsensitiveCompare(name) == .orderedSame || $0.id.caseInsensitiveCompare(name) == .orderedSame }
+                }
+                let diagnosis = dispatcher.diagnoseLayoutFit(for: target)
+                appState.noteQuickAction(
+                    diagnosis.issues.isEmpty
+                        ? "Fit OK on \(diagnosis.targetScreenName) (gapless valid: \(diagnosis.isGaplessValid))"
+                        : "\(diagnosis.issues.count) min-width clamp issue(s) on \(diagnosis.targetScreenName)"
+                )
+                return true
+
+            case "restore", "tidy_restore_checkpoint":
+                _ = dispatcher.restoreCheckpoint()
+                return true
+
+            default:
+                return false
+            }
+
         default:
             return false
         }

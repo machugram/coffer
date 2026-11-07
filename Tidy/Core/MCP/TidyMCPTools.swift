@@ -248,7 +248,115 @@ final class TidyMCPDispatcher {
         return report
     }
 
-    // MARK: - 5. tidy_restore_checkpoint
+    // MARK: - 5. tidy_diagnose_layout_fit
+
+    /// Default known minimum window widths (in points/pixels) for common macOS developer apps that clamp `kAXSizeAttribute`.
+    static let defaultKnownMinimumWidths: [String: Int] = [
+        "dev.kdrag0n.macvirt": 600,             // OrbStack
+        "com.apple.dt.xcode": 640,              // Xcode
+        "com.todesktop.230313mzl4w4u92": 500,   // Cursor
+        "com.apple.safari": 500,                // Safari
+    ]
+
+    /// Checks assigned apps against the target monitor's usable width, detecting minimum-width clamping (e.g. OrbStack 600px in a 480px zone)
+    /// and returning recommended normalized zone widths.
+    func diagnoseLayoutFit(
+        for layout: SavedLayout? = nil,
+        profile: SetupProfile? = nil,
+        knownMinWidthByBundleID: [String: Int] = [:]
+    ) -> LayoutFitDiagnosis {
+        let targetLayout = layout ?? appState.editor.draft
+        let activeProfile = profile ?? appState.activeSetupProfile
+        let connected = appState.windowManager.connectedDisplays()
+        let resolvedDisplay = DisplayGeometry.resolveDisplay(
+            for: targetLayout,
+            profile: activeProfile,
+            connected: connected
+        ) ?? connected.first
+
+        let usableWidth = max(1.0, Double(resolvedDisplay?.usableFrame.width ?? 1920))
+        let screenName = resolvedDisplay?.reference.localizedName ?? targetLayout.resolvedTargetDisplay(for: activeProfile).localizedName
+        let isValid = (try? LayoutValidator.validate(targetLayout)) != nil
+
+        var mergedMinWidths = Self.defaultKnownMinimumWidths
+        for (k, v) in knownMinWidthByBundleID {
+            mergedMinWidths[k.lowercased()] = v
+        }
+
+        var issues: [LayoutFitDiagnosis.ZoneFitIssue] = []
+        for zone in targetLayout.zones where !zone.isScreenBlocked {
+            guard let assignment = ZonePartitionEngine.assignment(forZone: zone.id, in: targetLayout) else {
+                continue
+            }
+            let bundleKey = assignment.app.bundleIdentifier.lowercased()
+            let plannedPx = Int(round(zone.rect.width * usableWidth))
+            if let minWidthPx = mergedMinWidths[bundleKey], minWidthPx > plannedPx {
+                let recommended = min(0.85, max(ZonePartitionEngine.minimumZoneDimension, ceil((Double(minWidthPx) / usableWidth) * 100.0) / 100.0))
+                issues.append(
+                    LayoutFitDiagnosis.ZoneFitIssue(
+                        zoneID: zone.id,
+                        zoneLabel: zone.label,
+                        appName: assignment.app.displayName,
+                        plannedWidthPx: plannedPx,
+                        actualClampedWidthPx: minWidthPx,
+                        recommendedNormalizedWidth: recommended
+                    )
+                )
+            }
+        }
+
+        return LayoutFitDiagnosis(
+            layoutName: targetLayout.name,
+            targetScreenName: screenName,
+            isGaplessValid: isValid,
+            issues: issues
+        )
+    }
+
+    // MARK: - 6. tidy_snapshot_and_codify
+
+    /// Captures the live window arrangement on the target monitor, snaps frames into a validated gapless partition,
+    /// binds it to the active `SetupProfile` by hardware UUID, and writes `~/.config/tidy/layouts/<id>.json`.
+    @discardableResult
+    func snapshotAndCodify(
+        name: String,
+        profile: SetupProfile? = nil
+    ) -> SavedLayout? {
+        let effectiveProfile = profile ?? appState.activeSetupProfile
+        let displays = appState.windowManager.connectedDisplays()
+        let targetDisplay = DisplayGeometry.resolveDisplay(
+            for: appState.editor.draft,
+            profile: effectiveProfile,
+            connected: displays
+        ) ?? displays.first
+
+        guard let display = targetDisplay else { return nil }
+        let windows = appState.windowManager.enumerateEligibleWindows()
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmedName.isEmpty ? "Agent Snapshot" : trimmedName
+
+        guard var captured = ScreenArrangementCapture.captureDraft(
+            from: windows,
+            on: display,
+            profile: effectiveProfile,
+            layoutName: finalName
+        ) else {
+            return nil
+        }
+
+        let slug = finalName
+            .lowercased()
+            .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        captured.id = slug.isEmpty ? UUID().uuidString.lowercased() : slug
+        captured.setTargetDisplay(display.reference, for: effectiveProfile)
+
+        guard (try? LayoutValidator.validate(captured)) != nil else { return nil }
+        try? appState.saveLayout(captured)
+        return captured
+    }
+
+    // MARK: - 7. tidy_restore_checkpoint
 
     @discardableResult
     func restoreCheckpoint() -> LayoutUndoExecutionReport? {
