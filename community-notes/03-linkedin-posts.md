@@ -2,7 +2,7 @@
 
 Ready-to-post LinkedIn posts for sharing both the **systems engineering lessons** and the **product thinking** behind Tidy.
 
-*Re-recovery audit (2026-11-07): Post 1 gains Findings 12–13; Post 3 corrected — the agent layer is the in-app `TidyMCPDispatcher`, not a standalone MCP server.*
+*Re-recovery audit (2026-11-07): Post 1 gains Findings 12–17 (now 10 systems lessons); Post 3 updated for the full 7-tool `TidyMCPDispatcher` + `scripts/tidy-mcp` JSON-RPC 2.0 stdio server.*
 
 ---
 
@@ -36,6 +36,12 @@ While building **Tidy** (a native macOS workspace manager in Swift & SwiftUI), I
 8. **Don't Store the Gap — Project It:**  
    Adding "breathing gaps" by shrinking stored zones breaks the gapless invariant (zones must cover exactly 100% of `[0, 1] × [0, 1]`), and insetting every frame by the full gap doubles interior gutters (20pt inside, 10pt at the edges). Tidy keeps zones gapless on disk and applies the gap only during projection: full `gap` at display edges, `gap/2` on interior edges, so gutter and margin match exactly.
 
+9. **Multi-Window Same-App Disambiguation (`claimedWindowIDs` + `windowTitleHint`):**  
+   Engineers often keep two `Cursor` repos (`door` and `payments-api`) open side-by-side. Allowing the same `bundleIdentifier` across multiple zones requires two invariants: schema validation that every zone for that app has a distinct `windowTitleHint`, and a stateful `claimedWindowIDs` set during preflight so two zones never claim the same `DiscoveredWindow.id`.
+
+10. **Why `Delete` (`⌫`) on a SwiftUI Canvas Needs Responder Hygiene & Interior-Divider Ranking:**  
+    In AppKit/SwiftUI, clicking `.buttonStyle(.plain)` canvas cards doesn't resign `firstResponder` from an `NSTextField` (`NSText`), and deleting the left half (`0.5..0.75`) of a split top-right quadrant in a `2×2` grid will wrongly expand the top-left quadrant (`0..0.5 → 0..0.75`) if you check `[.left, .right]` in fixed order. Ranking merge candidates by `(neighborCount, countDistinctInteriorBoundaries)` guarantees splits always heal back into their true sibling.
+
 Building native developer tools on macOS is a great reminder that the last 20% of polish is all about respecting how real apps behave in the wild.
 
 #macOS #Swift #SwiftUI #SystemsEngineering #DeveloperTools #BuildInPublic
@@ -65,19 +71,22 @@ I wanted the missing middle:
 
 **Headline:** Why CRUD-style MCP tools fail for desktop apps—and what we built instead.
 
-When we first designed the Model Context Protocol (`MCP`)-style tool layer for **Tidy** (our native macOS workspace manager, implemented in-app as `TidyMCPDispatcher`), we made the classic mistake: we exposed our internal data model as CRUD tools (`list_layouts`, `create_layout(x, y, width, height)`, `apply_layout`).
+When we first designed the Model Context Protocol (`MCP`) tool layer for **Tidy** (our native macOS workspace manager, implemented in-app as `TidyMCPDispatcher` and exposed over JSON-RPC 2.0 stdio via `scripts/tidy-mcp`), we made the classic mistake: we exposed our internal data model as CRUD tools (`list_layouts`, `create_layout(x, y, width, height)`, `apply_layout`).
 
 In practice, that’s the wrong abstraction for an AI coding agent like Cursor or Claude Code. When an agent launches iOS Simulator or a browser to verify a UI change, it doesn’t know:
 - Which of your 3 monitors currently holds your active editor
 - Whether the target companion app is minimized in the Dock
 - Whether an app like OrbStack enforces a `600px` minimum width that will overlap adjacent windows
 
-So we redesigned the tool layer around **spatial awareness and task intent**:
+So we redesigned the 7-tool MCP layer around **spatial awareness and task intent**:
 
 1. **`tidy_inspect_desktop_topology()`** — Gives the agent a left-to-right physical map of connected monitors (`UUID`, origin, resolution), which apps are visible on each screen, and which apps are minimized in the Dock.
 2. **`tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)`** — Finds the exact monitor where `Cursor` is open, gives it `65%`, unminimizes `Simulator` from the Dock into the right `35%`, and leaves your other monitors untouched.
-3. **`tidy_focus_session(keepVisibleApps, shieldOthers)`** — Stages only the apps needed for a browser recording or demo and raises non-destructive dark shields on secondary monitors.
-4. **`tidy_restore_checkpoint()`** — Restores exact pre-task window geometry across all displays the moment the agent finishes testing.
+3. **`tidy_stage_task_workspace(taskName, apps[], primaryRatio)`** — Synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
+4. **`tidy_diagnose_layout_fit(layout)`** — Checks zone widths against known `NSWindow.minSize` limits (e.g., OrbStack `600px` in a `480px` zone on 1080p) and returns `recommendedNormalizedWidth = 0.32`.
+5. **`tidy_focus_session(keepVisibleApps, shieldOthers)`** — Stages only the apps needed for a browser recording or demo and raises non-destructive dark shields on secondary monitors.
+6. **`tidy_snapshot_and_codify(name)`** — Captures live on-screen windows into a validated gapless layout file under `~/.config/tidy/layouts/`.
+7. **`tidy_restore_checkpoint()`** — Restores exact pre-task window geometry across all displays the moment the agent finishes testing.
 
 Good MCP design isn't about dumping your database schema into JSON-RPC—it's about giving the agent high-level primitives that respect human context.
 

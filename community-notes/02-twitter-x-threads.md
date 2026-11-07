@@ -2,7 +2,7 @@
 
 Ready-to-post threads and standalone posts for sharing with the macOS / Swift / systems engineering community.
 
-*Re-recovery audit (2026-11-07): added Standalone Posts 5–6 (Findings 12–13) and corrected Post 4 — the agent layer is `TidyMCPDispatcher` in-app, not a standalone `tidy-mcp` server.*
+*Re-recovery audit (2026-11-07): added Standalone Posts 5–9 (Findings 12–17) and updated Post 4 to cover the full 7-tool `TidyMCPDispatcher` + `scripts/tidy-mcp` JSON-RPC 2.0 stdio server.*
 
 ---
 
@@ -102,7 +102,7 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 > 2. Set `AXUIElementSetMessagingTimeout(appElement, 0.20)` (`200ms` max) on every handle.
 
 ### Standalone Post 4 (Designing MCP Tools for Coding Agents: Intent vs. Coordinate Math)
-> Big lesson designing the MCP-style agent tools (`TidyMCPDispatcher`) for our macOS workspace manager:
+> Big lesson designing the 7-tool MCP server (`TidyMCPDispatcher` + `scripts/tidy-mcp` over stdio JSON-RPC 2.0) for our macOS workspace manager:
 >
 > Our first draft exposed CRUD tools: `list_layouts`, `create_layout(x, y, w, h)`, `apply_layout(id)`.
 >
@@ -111,6 +111,8 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 > We replaced CRUD with **spatial-intent tools**:
 > - `tidy_inspect_desktop_topology()` → left-to-right monitor map + which apps are visible or minimized in the Dock
 > - `tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)` → finds the exact screen holding Cursor, unminimizes Simulator from the Dock into the right 35%, and leaves your other monitors alone
+> - `tidy_diagnose_layout_fit()` → catches `NSWindow.minSize` overflow (like OrbStack's `600px` min-width in a `480px` zone) before applying
+> - `tidy_snapshot_and_codify(name)` → snaps live windows into a validated gapless `~/.config/tidy/layouts/<slug>.json`
 > - `tidy_restore_checkpoint()` → puts every window back when the agent finishes testing.
 
 ### Standalone Post 5 (Multi-monitor apply needs one transaction, not one per screen)
@@ -134,3 +136,21 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 > 1. Polling the clock/Focus state on a timer burns idle CPU and hijacks windows mid-keystroke.
 > 2. Naive `hour >= start && hour < end` breaks on overnight coding schedules like `21:00–03:00` (`start > end` → needs `hour >= start || hour < end`).
 > 3. Triggering `open "tidy://focus?mode=work"` from macOS Shortcuts steals focus from your active app unless you pass `-g` (`open -g`), which dispatches `onOpenURL` in the background while keeping your editor frontmost.
+
+### Standalone Post 8 (Same-App Multi-Window Matching Needs `claimedWindowIDs` + `windowTitleHint`)
+> Why most app-based macOS layout managers break when you keep TWO Cursor or Terminal windows open side-by-side:
+>
+> If you key zones only by `bundleIdentifier`, you can't put `Cursor (door)` on the left and `Cursor (payments-api)` on the right.
+>
+> And if you just relax duplicate-bundle validation without cross-zone state, Zone 1 and Zone 2 can both match the SAME `DiscoveredWindow.id`—moving one window twice and leaving the second repo untouched!
+>
+> Fix in Tidy: allow duplicate `bundleIdentifier`s iff each zone has a distinct `windowTitleHint`, and track `claimedWindowIDs: Set<String>` across zones during preflight so matched windows are never double-claimed.
+
+### Standalone Post 9 (Why `Delete` Key in a SwiftUI macOS Canvas Editor Is Harder Than `.onDeleteCommand`)
+> Tried adding `Delete` (`⌫`) to remove a selected zone in our SwiftUI macOS canvas editor. Two subtle bugs bit immediately:
+>
+> 1. AppKit auto-focuses the first `NSTextField` (`window.firstResponder is NSText`) on window open, and clicking `.buttonStyle(.plain)` canvas cards never resigns it—plus Forward Delete (`keyCode 117`) sets `.function` in `NSEvent.modifierFlags`, breaking `modifierFlags.isEmpty` checks.
+> 2. In a `2×2` grid, if you split top-right (`0.5..1.0`) into `0.5..0.75` + `0.75..1.0` and delete the `0.5..0.75` half, checking `[.left, .right]` in fixed order expands top-left (`0..0.5`) across the midline to `0.75` instead of healing the split sibling!
+>
+> Fix: rank exact-span merge candidates by `(neighborCount, countDistinctInteriorBoundaries)` so the direct sibling (`2` interior dividers vs `3`) always wins.
+

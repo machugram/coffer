@@ -1,9 +1,9 @@
-# Technical Field Notes — 14 Non-Obvious macOS WindowServer, Accessibility, Performance & MCP Findings
+# Technical Field Notes — 17 Non-Obvious macOS WindowServer, Accessibility, Geometry, Performance & MCP Findings
 
 **Project:** Tidy for macOS (Native Swift / SwiftUI Workspace Manager)  
 **Test Hardware:** Apple M3 Pro · 3 Displays (`Built-in Retina XDR` `3024×1964` at `X = 0`, `DELL P2419H (1)` `1920×1080` at `X = -1920`, `DELL P2419H (2)` `1920×1080` at `X = -3840`)  
 **Recovered via:** `/recover-community-findings`  
-**Re-recovery audit (2026-11-07):** Mined `git log` commits `9358d1a…112ff0e` plus the current session. Findings 1–11 re-verified against current code; Findings 12–13 are new since the first recovery. Discarded as low-signal: drag-to-swap/rotate assignments, real `NSWorkspace` app icons, guided-setup UI, and the `tidy://` CLI itself (useful features, no naive-vs-real surprise). Current suite: **29 tests, all passing**.
+**Re-recovery audit (2026-11-07):** Mined `git log` commits `9358d1a…f99db9e` plus the current session. Findings 1–15 verified against current code; Findings 16–17 recovered from multi-window repo-hint disambiguation (`172a0eb`), cold-start preflight (`c22efca`), full 7-tool MCP stdio server (`b0be099`), and layout editor `Delete`-key + gapless sibling-merge UX (`f99db9e`). Current suite: **35 tests, all passing**.
 
 ---
 
@@ -215,12 +215,14 @@ Giving an LLM raw CRUD/coordinate tools forces it to guess rectangle math or ove
 ### 3. The Root Cause
 LLMs reason in **task intent and relative spatial relationships** (*"put Simulator beside my active editor during this test, then put everything back"*), whereas GUI models are keyed by static layout IDs and `[0, 1]` coordinate grids.
 
-### 4. The Fix (`Tidy/Core/MCP/TidyMCPTools.swift`)
-Replaced raw CRUD wrappers with topology-aware, intent-driven primitives. `TidyMCPTool` defines a 7-tool surface; `TidyMCPDispatcher` currently implements the five below (the enum also declares `tidy_diagnose_layout_fit` and `tidy_snapshot_and_codify` with summaries — no dispatcher methods yet, so we don't claim them as shipped):
+### 4. The Fix (`Tidy/Core/MCP/TidyMCPTools.swift`, `TidyURLCommandRouter.swift`, `scripts/tidy-mcp` — commit `b0be099`)
+Replaced raw CRUD wrappers with topology-aware, intent-driven primitives across all 7 `TidyMCPTool` cases in `TidyMCPDispatcher`, wired via `tidy://mcp/...` URLs and exposed over JSON-RPC 2.0 stdio (`protocolVersion: "2024-11-05"`) in `scripts/tidy-mcp`:
 - `tidy_inspect_desktop_topology()` — returns the left-to-right physical monitor map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `visibleApps` per monitor) plus `minimizedAppsInDock`.
 - `tidy_tether_companion_window(anchorApp, companionApp, companionOnRight, companionRatio)` — locates the monitor holding `anchorApp` (`Cursor`), gives it `65%` (`983×957` on the `1512×957` usable Retina frame), unminimizes `companionApp` (`Simulator`) from the Dock into the right `35%` (`529×957`), and leaves all other monitors untouched. Verified in `testMCPDispatcherInspectsTopologyTethersCompanionAndRestoresCheckpoint`: `cursor-1 → (0, 25, 983×957)`, `sim-1 → (983, 25, 529×957)`, restore returns both to `(100, 100, 1200×800)` / `(200, 200, 400×800)`.
 - `tidy_stage_task_workspace(taskName, apps[], onScreen?, primaryRatio?)` — synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
+- `tidy_diagnose_layout_fit(layout, profile)` — checks assigned apps against the target monitor's usable width and known `NSWindow.minSize` limits (`OrbStack = 600px`, `Xcode = 640px`, `Cursor = 500px`), catching a `25%` (`480px`) zone on a `1920px` display before apply and returning `recommendedNormalizedWidth = 0.32` (verified in `testMCPDiagnoseLayoutFitAndSnapshotAndCodify`).
 - `tidy_focus_session(keepVisibleApps[], shieldOtherDisplays)` — stages apps and raises `ScreenBlockerController` privacy shields before browser recordings or screen shares.
+- `tidy_snapshot_and_codify(name, profile)` — captures live on-screen windows via `ScreenArrangementCapture`, validates the gapless partition, and writes `~/.config/tidy/layouts/<slug>.json`.
 - `tidy_restore_checkpoint()` — clears shields and restores exact pre-task window frames (`cursor-1`, `sim-1`) in one call.
 
 ---
@@ -285,6 +287,74 @@ Time intervals on `0...23` form a modular ring ($\mathbb{Z}_{24}$), not a linear
 - **On-demand recommendation + event-driven Shortcuts hook:**
   - Opening the menu bar evaluates `recommendedLayout(forHour:focusMode:)` on demand (`0%` idle polling) and badges the matching workspace `RECOMMENDED NOW`.
   - macOS **Shortcuts → Personal Automation → When Focus Mode turns on** calls `open -g "tidy://focus?mode=work"` (`scripts/tidy focus work`), dispatching `TidyURLCommandRouter` in the background (`-g`) so Tidy switches `Regular ↔ Work` setup profiles, tiles windows, and raises Screen Blocking shields without stealing focus.
+
+---
+
+## Finding 15 — Why `.activateAllWindows` Breaks Multi-Monitor & Multi-Window Soft Focus (`SLSSetFrontProcessWithInfo` vs. Targeted `kAXRaiseAction`)
+
+### 1. The Naive Assumption
+After moving a layout's matched windows into their zones, bring each moved app forward with `NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])`.
+
+### 2. What Actually Happened in the Wild
+During live testing of layout `"trial"` on `DELL P2419H (1)` (Space `8528`), Tidy moved `iTerm2` (`wid=138741` → `(-1920, -68, 1248×525)`), `Terminal` (`wid=138793` → `(-1920, 457, 1245×519)`), and `Notes` (`wid=148039` → `(-672, -68, 672×1050)`). Immediately afterward (`03:59:05.475`–`03:59:10.051`), `WindowServer` logged `SLSSetFrontProcessWithInfo(..., options=0x100 allWindows)`:
+1. `iTerm2` had an unplaced second window `wid=138742` (`700×525` at `(-1920, -68)`) and `Terminal` had 3 unplaced windows (`wid=137720`, `wid=107659`, `wid=92767` at `(64, 396)` / `(34, 337)` on the Built-in Retina Display Space `1`). `.activateAllWindows` ordered **every** sibling window of those processes to the front across all displays.
+2. Calling `.activateAllWindows` across multiple multi-Space apps triggered a `Dock` Space transition animation (`Tracking override 'managed_display_set_is_animating' set by com.apple.dock`).
+
+### 3. The Root Cause
+`NSApplication.ActivationOptions.activateAllWindows` (`0x100 allWindows`) is process-wide, not window-scoped: `WindowServer` raises the entire window group of the PID across all Spaces and monitors.
+
+### 4. The Fix (`WindowManaging.swift`, `LayoutApplyCoordinator.swift` — branch `fix/soft-focus-targeted-window-raise`)
+- Added `WindowManaging.raiseWindowToFront(_ window: DiscoveredWindow)`.
+- Activate the process **without** `.activateAllWindows` (`app.activate()`), resolve the specific `AXUIElement` for the moved `DiscoveredWindow`, set `kAXMainAttribute = kCFBooleanTrue`, and fire `AXUIElementPerformAction(matchedAXWindow, kAXRaiseAction as CFString)` on **only that window**.
+- Verified by `testSoftFocusRaisesOnlyMatchedZoneWindowsWithoutOrderingUnplacedSiblingWindows`.
+
+---
+
+## Finding 16 — Same-App Multi-Window Disambiguation Without Collisions (`claimedWindowIDs` + `windowTitleHint`)
+
+### 1. The Naive Assumption
+1. In a saved workspace, `bundleIdentifier → zoneID` is a 1-to-1 mapping (`LayoutValidator` rejects duplicate `bundleIdentifier`s).
+2. If you relax validation so `Cursor` (`com.todesktop.230313mzl4w4u92`) can be assigned to both `zone-left` and `zone-right`, each zone can independently filter `allWindows` by `bundleIdentifier` (and optional title substring) to pick its window.
+
+### 2. What Actually Happened in the Wild
+Engineers routinely keep two `Cursor` windows (`door` and `payments-api`) or two `Terminal` windows open side-by-side. When matching zones independently without cross-zone state:
+- If two zones share a bundle ID and one has a broader hint (or falls back to `preferredPrimaryWindow`), both zones can select the **exact same `DiscoveredWindow.id`** (`"cursor-door"`, `1200×800`), moving `"cursor-door"` twice (first to `X = 0`, then overwriting it to `X = 756`) while leaving `"cursor-payments"` completely unmoved.
+- Conversely, if `LayoutValidator` blindly drops duplicate-bundle checks, assigning `Safari` twice with no `windowTitleHint` silently creates an unresolvable ambiguity on disk.
+
+### 3. The Root Cause
+Multi-window zone assignment is a **stateful bipartite matching problem**:
+1. Schema invariant: a `bundleIdentifier` may appear in `assignments` more than once **if and only if** every assignment for that bundle has a non-empty, case-insensitively unique `windowTitleHint`.
+2. Runtime invariant: once a `DiscoveredWindow.id` is matched or pre-selected for an earlier zone, it must be removed from the candidate pool (`claimedWindowIDs`) for all subsequent zones in the preflight plan.
+
+### 4. The Fix (`LayoutValidator.swift`, `ZonePartitionEngine.swift`, `LayoutApplyCoordinator.swift` — commit `172a0eb`)
+- In `LayoutValidator.validateAssignments`, group assignments by `bundleIdentifier.lowercased()`. When `group.count > 1`, require each item to have a non-empty `windowTitleHint` that is unique in `seenHints` (throwing `.duplicateAppAssignment` if two zones both specify `"door"` and `"DOOR"`).
+- In `LayoutApplyCoordinator.buildPreflightPlan`, track `var claimedWindowIDs = Set<String>()` across zones, filtering `appWindows` to `!claimedWindowIDs.contains($0.id)` and matching `disambiguationLabel.localizedCaseInsensitiveContains(hint)`.
+- Verified by `testMultiWindowRepoTitleHintMatchesDistinctWindowsOfSameAppAcrossZones`: with 3 open Cursor windows (`cursor-payments`, `cursor-door`, `cursor-scratch`), `cursor-door` moves to `(0, 25, 756×957)`, `cursor-payments` moves to `(756, 25, 756×957)`, and `cursor-scratch` (`900×700`) is left untouched (`nil`).
+
+---
+
+## Finding 17 — Why `SwiftUI.onDeleteCommand` Fails in a macOS Canvas Editor (`NSText` First Responder + Split-Sibling Geometry)
+
+### 1. The Naive Assumption
+1. Attaching `.onDeleteCommand { editor.removeSelectedZone() }` to `LayoutEditorView` lets users click a zone on the canvas and press `Delete` (`⌫`) to delete it.
+2. In `ZonePartitionEngine.tryExpandNeighbors(toFill:in:)`, checking sides in fixed order `[.left, .right, .top, .bottom]` and picking the first side where neighbors cover the removed zone's span (`abs(coveredSpan - requiredSpan) <= 1e-3`) always merges the right neighbor.
+
+### 2. What Actually Happened in the Wild
+1. **First-responder capture & `.function` modifier flag:** When the Layout Editor window opens, AppKit automatically makes the first `NSTextField` (`"Workspace name"`) the window's `firstResponder` (attaching the window's shared `NSText` field editor). Clicking a SwiftUI `.buttonStyle(.plain)` zone card updates `selectedZoneID` in `@Observable` state, but **never resigns `firstResponder` from the `NSTextField`**—so pressing `⌫` deletes characters in the workspace name or beeps! Even after resigning focus, `.onDeleteCommand` does not fire on bare `keyCode == 51` (`⌫`) or `keyCode == 117` (`⌦`, which macOS tags with `NSEvent.ModifierFlags.function`) when no focusable list/table view owns focus.
+2. **Fixed-order `[.left, .right, .top, .bottom]` merge asymmetry:** In a `2×2` grid (`zone-1` `0..0.5 × 0..0.5`, `zone-2` `0.5..1.0 × 0..0.5`, `zone-3` `0..0.5 × 0.5..1.0`, `zone-4` `0.5..1.0 × 0.5..1.0`), split `zone-2` vertically into left half `zone-2` (`0.5..0.75 × 0..0.5`) and right half `zone-5` (`0.75..1.0 × 0..0.5`). Now delete `zone-2` (`0.5..0.75 × 0..0.5`). Because `.left` was checked before `.right`, `tryExpandNeighbors` saw that `zone-1` (`0..0.5 × 0..0.5`) *also* shared the exact vertical span `0..0.5` on `.left`! It expanded `zone-1` across the midline to `width = 0.75` (leaving a jagged `0.75 / 0.25` top row over a `0.50 / 0.50` bottom row with **3 interior dividers**) instead of healing `zone-2` back into its direct split sibling `zone-5` (`0.5..1.0 × 0..0.5`, **2 interior dividers**).
+3. **5-zone pinwheel deadlock:** In a non-guillotine pinwheel layout (center `0.3..0.7 × 0.3..0.7` surrounded by 4 overhanging zones of span `0.7`), *no* side has `coveredSpan == 0.4`, so exact-span removal failed completely.
+
+### 3. The Root Cause
+1. In AppKit/SwiftUI, `.plain` buttons do not claim key focus (`canBecomeKeyView == false`), leaving any previously focused `NSText` field editor active. And macOS hardware Forward Delete (`keyCode == 117`) sets `.function` in `event.modifierFlags`, which breaks naive `event.modifierFlags.isEmpty` checks.
+2. In a rectilinear partition, a split sub-zone bordering an existing grid line has **two** valid exact-span single neighbors: the neighbor across the main grid line (`.left`, which shifts the grid line and preserves the extra split boundary) and its direct split sibling (`.right`, which eliminates the split boundary and reduces `countDistinctInteriorBoundaries`).
+
+### 4. The Fix (`LayoutEditorView.swift`, `LayoutEditorViewModel.swift`, `ZonePartitionEngine.swift` — commit `f99db9e`)
+- **Keyboard monitor & focus hygiene:** Installed a window-scoped `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` that checks `!(window.firstResponder is NSText)` and `!isAnyModalOrPopoverPresented`, filters modifiers with `modifierFlags.intersection([.command, .option, .control, .shift])` (ignoring `.function` on `keyCode == 117`), and resigns `NSText` focus (`window.makeFirstResponder(nil)`) on initial `.onAppear`, canvas zone clicks, toolbar actions, `Return`, or `Esc` (`keyCode == 53`).
+- **Topology-aware neighbor ranking + pinwheel fallback:** In `ZonePartitionEngine.tryExpandNeighbors`, score all valid exact-span candidates by `(neighborCount, countDistinctInteriorBoundaries(in: candidate))` so a direct split sibling that eliminates an interior divider (`2` dividers vs. `3`) always wins; if no exact-span candidate exists (pinwheel), fall back to expanding an overhanging neighbor while trimming the perpendicular neighbor overlapping the overhang.
+- **Sequential `⌫` selection transfer:** After deleting a zone with center `(centerX, centerY)`, automatically select whichever remaining zone now covers `(centerX, centerY)` so pressing `⌫` repeatedly collapses zones down to 1 in a fluid sequence.
+- Verified by `testDeleteKeyCommandInLayoutEditorDeletesSelectedZoneAndSelectsExpandingNeighbor`, `testDeleteKeyCommandRespectsTextFieldEditingAndModalState`, and `testRemoveZonePrefersDirectSplitSiblingAndHandlesPinwheelOverhang`.
+
+
 
 
 
