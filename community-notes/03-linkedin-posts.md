@@ -42,6 +42,9 @@ While building **Tidy** (a native macOS workspace manager in Swift & SwiftUI), I
 10. **Why `Delete` (`⌫`) on a SwiftUI Canvas Needs Responder Hygiene & Interior-Divider Ranking:**  
     In AppKit/SwiftUI, clicking `.buttonStyle(.plain)` canvas cards doesn't resign `firstResponder` from an `NSTextField` (`NSText`), and deleting the left half (`0.5..0.75`) of a split top-right quadrant in a `2×2` grid will wrongly expand the top-left quadrant (`0..0.5 → 0..0.75`) if you check `[.left, .right]` in fixed order. Ranking merge candidates by `(neighborCount, countDistinctInteriorBoundaries)` guarantees splits always heal back into their true sibling.
 
+11. **Wireless AirPlay TVs, Dynamic Stream Resolution (`720p` ↔ `1080p`), & MCP TV Projection (`tidy_project_to_airplay_tv`):**  
+    Unlike wired DisplayPort monitors with a fixed EDID, AirPlay Extended Displays (Apple TV, AirPlay 2 Smart TVs) can rotate their `CGDisplay` UUID across Wi-Fi sessions and renegotiate stream dimensions (`1920×1080` ↔ `1280×720`). We added stream-resolution-tolerant wireless display matching (`isAirPlayOrWireless`), a `+180ms` Wi-Fi framebuffer settle pass, and an 8th MCP tool (`tidy_project_to_airplay_tv`) so coding agents can beam Safari previews, iOS Simulator, or dashboards onto a TV over AirPlay without touching your primary Mac coding screen.
+
 Building native developer tools on macOS is a great reminder that the last 20% of polish is all about respecting how real apps behave in the wild.
 
 #macOS #Swift #SwiftUI #SystemsEngineering #DeveloperTools #BuildInPublic
@@ -78,15 +81,16 @@ In practice, that’s the wrong abstraction for an AI coding agent like Cursor o
 - Whether the target companion app is minimized in the Dock
 - Whether an app like OrbStack enforces a `600px` minimum width that will overlap adjacent windows
 
-So we redesigned the 7-tool MCP layer around **spatial awareness and task intent**:
+So we redesigned the 8-tool MCP layer around **spatial awareness and task intent**:
 
-1. **`tidy_inspect_desktop_topology()`** — Gives the agent a left-to-right physical map of connected monitors (`UUID`, origin, resolution), which apps are visible on each screen, and which apps are minimized in the Dock.
+1. **`tidy_inspect_desktop_topology()`** — Gives the agent a left-to-right physical map of connected monitors (`UUID`, origin, resolution, `isAirPlayOrWireless`), which apps are visible on each screen, and which apps are minimized in the Dock.
 2. **`tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)`** — Finds the exact monitor where `Cursor` is open, gives it `65%`, unminimizes `Simulator` from the Dock into the right `35%`, and leaves your other monitors untouched.
-3. **`tidy_stage_task_workspace(taskName, apps[], primaryRatio)`** — Synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
-4. **`tidy_diagnose_layout_fit(layout)`** — Checks zone widths against known `NSWindow.minSize` limits (e.g., OrbStack `600px` in a `480px` zone on 1080p) and returns `recommendedNormalizedWidth = 0.32`.
-5. **`tidy_focus_session(keepVisibleApps, shieldOthers)`** — Stages only the apps needed for a browser recording or demo and raises non-destructive dark shields on secondary monitors.
-6. **`tidy_snapshot_and_codify(name)`** — Captures live on-screen windows into a validated gapless layout file under `~/.config/tidy/layouts/`.
-7. **`tidy_restore_checkpoint()`** — Restores exact pre-task window geometry across all displays the moment the agent finishes testing.
+3. **`tidy_project_to_airplay_tv(apps: ["Safari", "Simulator"], ratio: 0.50)`** — Automatically locates a connected Apple TV, AirPlay 2 Smart TV, or Sidecar iPad (`isAirPlayOrWireless`), unminimizes and tiles dashboards, browser previews, or Simulator onto the TV over AirPlay, and leaves your Mac coding display untouched.
+4. **`tidy_stage_task_workspace(taskName, apps[], screen?, primaryRatio)`** — Synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
+5. **`tidy_diagnose_layout_fit(layout)`** — Checks zone widths against known `NSWindow.minSize` limits (e.g., OrbStack `600px` in a `480px` zone on 1080p) and returns `recommendedNormalizedWidth = 0.32`.
+6. **`tidy_focus_session(keepVisibleApps, shieldOthers)`** — Stages only the apps needed for a browser recording or demo and raises non-destructive dark shields on secondary monitors.
+7. **`tidy_snapshot_and_codify(name)`** — Captures live on-screen windows into a validated gapless layout file under `~/.config/tidy/layouts/`.
+8. **`tidy_restore_checkpoint()`** — Restores exact pre-task window geometry across all displays (including pulling apps back from an AirPlay TV) the moment the agent finishes testing.
 
 Good MCP design isn't about dumping your database schema into JSON-RPC—it's about giving the agent high-level primitives that respect human context.
 

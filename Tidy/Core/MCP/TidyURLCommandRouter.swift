@@ -116,8 +116,36 @@ enum TidyURLCommandRouter {
                     .filter { !$0.isEmpty }
                     .map { AssignedApp(bundleIdentifier: $0, displayName: $0) }
                 let ratio = param("ratio").flatMap(Double.init) ?? 0.55
-                _ = dispatcher.stageTaskWorkspace(taskName: taskName, apps: apps, primaryRatio: ratio)
+                let screenRef = param("screen").flatMap { screenQuery in
+                    dispatcher.resolveAirPlayOrExternalDisplay(
+                        preferredName: screenQuery,
+                        in: appState.connectedDisplaysList
+                    )?.reference
+                }
+                _ = dispatcher.stageTaskWorkspace(
+                    taskName: taskName,
+                    apps: apps,
+                    onScreen: screenRef,
+                    primaryRatio: ratio
+                )
                 return true
+
+            case "airplay", "tv", "tidy_project_to_airplay_tv":
+                let taskName = param("name") ?? "AirPlay TV Workspace"
+                let rawApps = param("apps") ?? ""
+                let apps = rawApps
+                    .split(separator: ",")
+                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .map { AssignedApp(bundleIdentifier: $0, displayName: $0) }
+                let ratio = param("ratio").flatMap(Double.init) ?? 0.50
+                let targetScreenName = param("screen")
+                return dispatcher.projectToAirPlayTV(
+                    apps: apps,
+                    taskName: taskName,
+                    primaryRatio: ratio,
+                    preferredDisplayName: targetScreenName
+                ) != nil
 
             case "snapshot", "tidy_snapshot_and_codify":
                 let name = param("name") ?? "Agent Snapshot"

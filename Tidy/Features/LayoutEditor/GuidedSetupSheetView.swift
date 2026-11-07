@@ -145,8 +145,8 @@ struct GuidedSetupSheetView: View {
                 }
             }
         }
-        .padding(20)
-        .frame(width: 580)
+        .padding(16)
+        .frame(width: 500)
     }
 
     private func stepCard<Content: View>(

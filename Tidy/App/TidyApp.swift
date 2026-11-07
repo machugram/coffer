@@ -35,15 +35,16 @@ struct TidyApp: App {
 
 final class TidyAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ProcessInfo.processInfo.disableAutomaticTermination("Tidy menu-bar agent")
         NSApp.activate(ignoringOtherApps: true)
     }
 }
 
 enum EditorWindow {
     static let id = "tidy.layoutEditor"
-    /// PRD target: generous canvas-first editor surface.
-    static let minWidth: CGFloat = 680
-    static let minHeight: CGFloat = 580
-    static let idealWidth: CGFloat = 760
-    static let idealHeight: CGFloat = 640
+    /// Compact, lightweight canvas-first utility window.
+    static let minWidth: CGFloat = 560
+    static let minHeight: CGFloat = 420
+    static let idealWidth: CGFloat = 620
+    static let idealHeight: CGFloat = 470
 }

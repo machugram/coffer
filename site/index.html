@@ -988,11 +988,11 @@
         </div>
         <div class="spec-cell">
           <span>Display Identity</span>
-          <b>Hardware UUID → Regular / Work</b>
+          <b>UUID + AirPlay TV → Regular / Work</b>
         </div>
         <div class="spec-cell">
           <span>Window Engine</span>
-          <b>Smart Clamp Reflow + Dock Unminimize</b>
+          <b>Smart Clamp Reflow + AirPlay MCP</b>
         </div>
         <div class="spec-cell">
           <span>Idle Overhead</span>
@@ -1017,6 +1017,7 @@
 
           <button id="btn-clamp" class="btn" onclick="toggleClamp()">Simulate OrbStack 600px Min-Width</button>
           <button id="btn-shield" class="btn" onclick="toggleShield()">Shield Right Zone</button>
+          <button id="btn-airplay" class="btn" onclick="selectScreen(3)">Beam to AirPlay TV (MCP)</button>
         </div>
       </div>
 
@@ -1054,6 +1055,13 @@
             <div class="screen-chip-meta">
               <b>3. Built-in Retina Display</b>
               <small>3024×1964 · X: 0</small>
+            </div>
+          </div>
+          <div id="scr-3" class="screen-chip" onclick="selectScreen(3)">
+            <div class="screen-chip-thumb"><span></span><span></span></div>
+            <div class="screen-chip-meta">
+              <b>4. Living Room Apple TV · AIRPLAY</b>
+              <small>1920×1080 / 720p adaptive · X: 1512</small>
             </div>
           </div>
         </div>
@@ -1205,6 +1213,19 @@
             </p>
           </div>
         </div>
+
+        <div class="bento-cell span-12" style="border-color: var(--accent); background: rgba(79, 140, 255, 0.04);">
+          <div>
+            <div class="cell-index" style="color: var(--accent);">06 / INDUSTRY FIRST · AIRPLAY TV WORKSPACES + MCP TV PROJECTION</div>
+            <h3>Turn any Apple TV, AirPlay 2 Smart TV, or Sidecar iPad into an agent-managed workspace.</h3>
+            <p>
+              Other window managers break on AirPlay displays because macOS rotates virtual <code>CGDisplay</code> UUIDs across Wi-Fi sessions and dynamically renegotiates stream resolutions (<code>1920×1080</code> ↔ <code>1280×720</code> or <code>16:10 → 16:9</code> mirroring). Tidy’s Tier-2b wireless display matcher (<code>isAirPlayOrWireless</code>) adapts normalized <code>[0, 1]</code> zones to any negotiated stream size, runs a <code>+180ms</code> Wi-Fi framebuffer settle pass, and exposes <code>tidy_project_to_airplay_tv</code> so Cursor or Claude Code can beam Safari previews, iOS Simulator, or live dashboards onto the room TV without touching your Mac coding screen.
+            </p>
+          </div>
+          <div class="diagram-strip">
+            <code>tidy://mcp/airplay?name=TV%20Demo&amp;apps=com.apple.Safari,com.apple.iphonesimulator&amp;ratio=0.5</code>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1212,8 +1233,8 @@
     <section id="field-notes" class="editorial-section">
       <div class="section-eyebrow">Systems Engineering Field Notes</div>
       <div class="section-heading">
-        <h2>9 macOS WindowServer, Accessibility &amp; Performance truths we documented for the community.</h2>
-        <p>Full write-ups and reproducible notes live in <code>community-notes/01-technical-field-notes.md</code>.</p>
+        <h2>10 macOS WindowServer, Accessibility, AirPlay &amp; Performance truths we documented for the community.</h2>
+        <p>Full write-ups and reproducible notes (18 findings total) live in <code>community-notes/01-technical-field-notes.md</code>.</p>
       </div>
 
       <div class="notes-list">
@@ -1284,7 +1305,15 @@
           <div class="note-id">FINDING 09</div>
           <div class="note-title">16-Byte Memory-Mapped FNV-1a File Stamps</div>
           <div class="note-desc">
-            Instead of retaining full JSON <code>Data</code> buffers in RAM to detect external dotfiles edits, Tidy maps files with <code>.mappedIfSafe</code> into a 16-byte <code>(byteCount, fnv1a64)</code> stamp—running all 24 unit tests in <strong>99ms</strong> with 0% idle CPU.
+            Instead of retaining full JSON <code>Data</code> buffers in RAM to detect external dotfiles edits, Tidy maps files with <code>.mappedIfSafe</code> into a 16-byte <code>(byteCount, fnv1a64)</code> stamp—running all 38 unit tests in <strong>151ms</strong> with 0% idle CPU.
+          </div>
+        </div>
+
+        <div class="note-row">
+          <div class="note-id">FINDING 10</div>
+          <div class="note-title">AirPlay Virtual Displays, Dynamic Wi-Fi Stream Negotiation (<code>720p</code> ↔ <code>1080p</code>) &amp; MCP TV Projection</div>
+          <div class="note-desc">
+            Unlike wired monitors with a static EDID, AirPlay Extended Displays (<code>Living Room Apple TV</code>) can receive a new session <code>displayUUID</code> on Wi-Fi reconnect and renegotiate stream dimensions (<code>1920×1080</code> → <code>1280×720</code>). Tier-2b wireless display matching (<code>isAirPlayOrWireless</code>), a <code>+180ms</code> Wi-Fi framebuffer settle pass, and <code>tidy_project_to_airplay_tv</code> keep TV workspaces seamless.
           </div>
         </div>
       </div>
@@ -1373,8 +1402,16 @@
         <div class="reason-card">
           <span class="reason-num">10</span>
           <div>
+            <h4>AirPlay TV &amp; Wireless Display Support + MCP TV Projection</h4>
+            <p>No other window manager adapts to AirPlay’s ephemeral Wi-Fi UUIDs and dynamic <code>720p</code>/<code>1080p</code> stream negotiation—or exposes an MCP tool (<code>tidy_project_to_airplay_tv</code>) so coding agents can beam previews and dashboards onto a room TV.</p>
+          </div>
+        </div>
+
+        <div class="reason-card">
+          <span class="reason-num">11</span>
+          <div>
             <h4>No SIP Disable &amp; Zero Background Polling</h4>
-            <p>Unlike yabai (which requires siempre-on daemon management and SIP tweaks for advanced features), Tidy runs strictly on-demand via standard macOS Accessibility with 0% idle CPU.</p>
+            <p>Unlike yabai (which requires always-on daemon management and SIP tweaks for advanced features), Tidy runs strictly on-demand via standard macOS Accessibility with 0% idle CPU.</p>
           </div>
         </div>
       </div>
@@ -1443,6 +1480,22 @@
               <td><span class="badge-no">No</span></td>
               <td><span class="badge-yes">Yes</span>Display ID</td>
               <td class="tidy-col"><span class="badge-yes">Yes</span>UUID-first + auto-rename sync on hotplug</td>
+            </tr>
+            <tr>
+              <td>AirPlay TV &amp; Sidecar Stream Adaptation</td>
+              <td><span class="badge-no">No</span>Breaks on stream resize</td>
+              <td><span class="badge-no">No</span>Fixed coords</td>
+              <td><span class="badge-no">No</span></td>
+              <td><span class="badge-partial">Partial</span>Static display rules</td>
+              <td class="tidy-col"><span class="badge-yes">Yes</span>Adapts across Wi-Fi UUID &amp; 720p/1080p shifts</td>
+            </tr>
+            <tr>
+              <td>MCP Agentic TV Projection (AirPlay)</td>
+              <td><span class="badge-no">No</span></td>
+              <td><span class="badge-no">No</span></td>
+              <td><span class="badge-no">No</span></td>
+              <td><span class="badge-no">No</span></td>
+              <td class="tidy-col"><span class="badge-yes">Yes</span><code>tidy_project_to_airplay_tv</code> + 1-call restore</td>
             </tr>
             <tr>
               <td>Capture Live Screen → Editable Canvas</td>
@@ -1575,25 +1628,28 @@
             </p>
           </div>
           <div class="diagram-strip">
-            <pre style="color: #d6dde6; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;">// Agent workflow during an iOS or web debugging task:
+            <pre style="color: #d6dde6; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;">// Agent workflow during an iOS, web, or AirPlay TV demo task:
 1. tidy_inspect_desktop_topology()
-   → Sees 3 monitors, Cursor on Retina, Simulator minimized in Dock
+   → Sees Retina Mac + Living Room Apple TV (isAirPlayOrWireless: true), Simulator in Dock
 2. tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)
-   → Unminimizes Simulator &amp; docks it 35% right of Cursor on the same screen
-3. tidy_restore_checkpoint()
-   → Restores exact pre-task window geometry when verification completes</pre>
+   → Unminimizes Simulator &amp; docks it 35% right of Cursor on the Mac screen
+3. tidy_project_to_airplay_tv(apps: ["Safari", "Simulator"], ratio: 0.50)
+   → Beams Safari + Simulator side-by-side onto the AirPlay TV without touching Cursor
+4. tidy_restore_checkpoint()
+   → Pulls windows off the TV &amp; restores exact pre-task geometry in one call</pre>
           </div>
         </div>
 
         <div class="bento-cell span-5">
           <div>
-            <div class="cell-index">7 HIGH-LEVERAGE MCP TOOLS</div>
-            <h3>Spatial awareness + task staging + privacy shields.</h3>
-            <p>Implemented in <code>Tidy/Core/MCP/TidyMCPTools.swift</code> and backed by <code>LayoutValidator</code> &amp; Smart Clamp Reflow.</p>
+            <div class="cell-index">8 HIGH-LEVERAGE MCP TOOLS</div>
+            <h3>Spatial awareness + AirPlay TV projection + privacy shields.</h3>
+            <p>Implemented in <code>Tidy/Core/MCP/TidyMCPTools.swift</code> and exposed over stdio JSON-RPC 2.0 in <code>scripts/tidy-mcp</code>.</p>
           </div>
           <div class="diagram-strip">
             <code>tidy_inspect_desktop_topology()</code>
             <code>tidy_tether_companion_window(anchor, companion, ratio)</code>
+            <code>tidy_project_to_airplay_tv(apps[], screen?, ratio)</code>
             <code>tidy_stage_task_workspace(task, apps[], screen?)</code>
             <code>tidy_diagnose_layout_fit(layout, screen)</code>
             <code>tidy_focus_session(keepVisibleApps[], shieldOthers)</code>
@@ -1673,7 +1729,8 @@ open build/DerivedData/Build/Products/Debug/Tidy.app</pre>
       screens: [
         { name: 'DELL P2419H (2)', uuid: 'CF29AB61-B24E-4325-B4B7-EBE55C08322C', w: 1920, h: 1080, usableH: 1050, x: -3840 },
         { name: 'DELL P2419H (1)', uuid: '487FAE61-4026-4900-86E1-46132EB0E29A', w: 1920, h: 1080, usableH: 1050, x: -1920 },
-        { name: 'Built-in Retina Display', uuid: '37D8832A-2D66-02CA-B9F7-8F30A301B230', w: 3024, h: 1964, usableH: 1900, x: 0 }
+        { name: 'Built-in Retina Display', uuid: '37D8832A-2D66-02CA-B9F7-8F30A301B230', w: 3024, h: 1964, usableH: 1900, x: 0 },
+        { name: 'Living Room Apple TV (AirPlay)', uuid: 'airplay-session-2', isAirPlayOrWireless: true, w: 1280, h: 720, usableH: 720, x: 1512 }
       ]
     };
 
@@ -1686,9 +1743,12 @@ open build/DerivedData/Build/Products/Debug/Tidy.app</pre>
 
     function selectScreen(idx) {
       studio.screenIdx = idx;
-      [0, 1, 2].forEach(i => {
-        document.getElementById('scr-' + i).classList.toggle('active', i === idx);
+      [0, 1, 2, 3].forEach(i => {
+        const el = document.getElementById('scr-' + i);
+        if (el) el.classList.toggle('active', i === idx);
       });
+      const airBtn = document.getElementById('btn-airplay');
+      if (airBtn) airBtn.style.borderColor = (idx === 3) ? 'var(--accent)' : '';
       renderStudio();
     }
 
@@ -1754,7 +1814,9 @@ open build/DerivedData/Build/Products/Debug/Tidy.app</pre>
 
       document.getElementById('stage-status').textContent = studio.clampSim
         ? `Smart Clamp Reflow: OrbStack clamped to ${pxLeft}px → Obsidian & Finder auto-shifted to ${pxMid}px wide (${pxLeft} + ${pxMid} + ${pxRight} = ${s.w}px).`
-        : `Gapless partition active: ${pxLeft}px + ${pxMid}px + ${pxRight}px = ${s.w}px (100% coverage).`;
+        : s.isAirPlayOrWireless
+          ? `AirPlay TV Active (${s.w}×${s.h} Wi-Fi stream, +180ms settle pass): ${pxLeft}px + ${pxMid}px + ${pxRight}px = ${s.w}px via tidy_project_to_airplay_tv.`
+          : `Gapless partition active: ${pxLeft}px + ${pxMid}px + ${pxRight}px = ${s.w}px (100% coverage).`;
 
       const jsonObj = {
         name: "tria",

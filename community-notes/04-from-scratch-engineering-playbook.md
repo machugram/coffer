@@ -152,6 +152,15 @@ When you test a window manager against dummy test windows, everything works on t
   2. Match displays using a 3-tier hierarchy: **Hardware UUID first** → **Name + Pixel Resolution + Scale Factor second** → **User-confirmed remembered fallback per `SetupProfile` (`Regular` vs. `Work`) third**.
   3. Observe `NSApplication.didChangeScreenParametersNotification` and automatically update stored display names whenever a UUID match is found with a newly stripped/added `(1)` suffix.
 
+### 5.2 AirPlay TVs, Sidecar iPads & Why Wireless Displays Break Naive Matchers
+- **How macOS treats AirPlay modes differently:**
+  - **AirPlay Extended Display ("Use as Separate Display") & Sidecar:** `WindowServer` mounts a real virtual `NSScreen` with its own `visibleFrame`, `CGDirectDisplayID`, and `didChangeScreenParametersNotification` hotplug events. Full `AXUIElement` window tiling, live zone overlays, and `NSPanel` privacy shields work directly on the TV!
+  - **AirPlay Screen Mirroring ("Mirror Built-in Display"):** Mirrors the primary `NSScreen` and often changes the aspect ratio from `16:10` (`1512×982pt` MacBook) to `16:9` (`1920×1080pt` Apple TV). Because Tidy stores zones in normalized `[0, 1] × [0, 1]` coordinates rather than hardcoded pixels, layouts adapt automatically.
+  - **In-App Video AirPlay & Universal Control:** In-app video streaming only beams a single media buffer, and Universal Control forwards HID cursor/keyboard events to a separate OS kernel (`iPadOS` / remote `macOS`)—neither mounts an `NSScreen` in the local `WindowServer`.
+- **The Wireless Reconnect Trap (Ephemeral UUIDs + Dynamic `720p`/`1080p` Stream Negotiation):**
+  - Unlike a wired DisplayPort monitor with a burned-in hardware EDID, an AirPlay TV (`"Living Room Apple TV"`) can receive a new `displayUUID` on a later Wi-Fi session *and* renegotiate stream dimensions (`1920×1080` → `1280×720` when Wi-Fi bandwidth drops or when switching *"Optimize for Apple TV"*).
+  - **The Fix (`DisplayGeometry.matchDisplay` & `AccessibilityWindowAdapter`):** Add a **Tier 2b Wireless Display Name-Affinity Match** (`DisplayReference.isAirPlayOrWireless`) so `"Living Room Apple TV"` matches even when its session UUID or stream resolution changes, plus a second **`+180ms` settle pass** alongside `+75ms` to absorb `30–60ms` Wi-Fi virtual framebuffer latency.
+
 ### Resources for Layer 5
 - **Apple Docs — Hardware Display UUIDs (`ColorSync` / `CoreGraphics`):** [CGDisplayCreateUUIDFromDisplayID](https://developer.apple.com/documentation/colorsync/1458822-cgdisplaycreateuuidfromdisplayid) · [CGDisplayGetDisplayIDFromUUID](https://developer.apple.com/documentation/colorsync/1458812-cgdisplaygetdisplayidfromuuid)
 - **Apple Docs — Hotplug Notification:** [NSApplication.didChangeScreenParametersNotification](https://developer.apple.com/documentation/appkit/nsapplication/1428473-didchangescreenparametersnotific)
@@ -220,10 +229,11 @@ When you test a window manager against dummy test windows, everything works on t
 
 ### 8.2 Intent & Relative Spatial Tethering (`TidyMCPTools.swift`)
 Instead of forcing the LLM to do geometry math, design tools around **agent intent and relative anchors**:
-- `tidy_inspect_desktop_topology` — Returns the physical left-to-right screen map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `visibleApps`) plus `minimizedAppsInDock`.
+- `tidy_inspect_desktop_topology` — Returns the physical left-to-right screen map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `isAirPlayOrWireless`, `visibleApps`) plus `minimizedAppsInDock`.
 - `tidy_tether_companion_window(anchorApp: "Cursor", companionApp: "Simulator", companionRatio: 0.35)` — Automatically finds whichever monitor holds `Cursor`, gives `Cursor` `65%` on the left, unminimizes `Simulator` from the Dock into the right `35%`, and records an undo checkpoint.
+- `tidy_project_to_airplay_tv(apps: ["Safari", "Simulator"], primaryRatio: 0.50)` — Locates a connected AirPlay TV, Apple TV, or Sidecar iPad (`isAirPlayOrWireless`), unminimizes and tiles the specified apps onto the TV in a validated gapless split (`640×720` each on a 720p stream or `960×1080` on 1080p), and leaves your primary Mac coding display untouched.
 - `tidy_focus_session(keepVisibleApps, shieldOtherDisplays: true)` — Stages the needed apps and raises `ScreenBlockerController` privacy shields before an agent records a browser demo or screen capture.
-- `tidy_restore_checkpoint()` — Clears shields and restores every window to its exact pre-task pixel frame in one call.
+- `tidy_restore_checkpoint()` — Clears shields and restores every window (including windows projected onto an AirPlay TV) to its exact pre-task pixel frame in one call.
 
 ### Resources for Layer 8
 - **Model Context Protocol (MCP) Official Specification & Tool Design:** [Model Context Protocol Introduction](https://modelcontextprotocol.io/introduction) · [MCP Tools Architecture & Best Practices](https://modelcontextprotocol.io/docs/concepts/tools)

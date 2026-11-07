@@ -123,8 +123,8 @@ struct QuickPlacementPickerSheetView: View {
                 .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(16)
-        .frame(width: 480)
+        .padding(14)
+        .frame(width: 420)
     }
 
     private func runFirstMatch() {

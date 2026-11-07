@@ -134,6 +134,21 @@ final class AppState {
     func openEditor() {
         isEditorOpen = true
         refreshEnvironmentState()
+        deminiaturizeAndFocusEditorWindowIfNeeded()
+    }
+
+    func deminiaturizeAndFocusEditorWindowIfNeeded() {
+        for window in NSApp.windows where window.identifier?.rawValue == EditorWindow.id || window.title == "Layout Editor" {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            // If the window was previously zoomed or stretched oversized, restore its compact studio dimensions and center it.
+            if window.frame.width > 760 || window.frame.height > 580 {
+                window.setContentSize(CGSize(width: EditorWindow.idealWidth, height: EditorWindow.idealHeight))
+                window.center()
+            }
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     func closeEditor() {
@@ -228,7 +243,12 @@ final class AppState {
         }
     }
 
+    private var isRunningUnderXCTest: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     func flashZonePreviewOnPhysicalScreen(for displayRef: DisplayReference? = nil) {
+        guard !isRunningUnderXCTest else { return }
         let targetRef = displayRef ?? editor.currentSetupDisplay
         guard let connected = DisplayGeometry.matchDisplay(targetRef, in: connectedDisplaysList)
                 ?? connectedDisplaysList.first else {
@@ -255,7 +275,7 @@ final class AppState {
     }
 
     func refreshPinnedScreenPreviewIfNeeded() {
-        guard isScreenPreviewPinned else { return }
+        guard isScreenPreviewPinned, !isRunningUnderXCTest else { return }
         let targetRef = editor.currentSetupDisplay
         guard let connected = DisplayGeometry.matchDisplay(targetRef, in: connectedDisplaysList)
                 ?? connectedDisplaysList.first else {
@@ -552,7 +572,7 @@ final class AppState {
     }
 
     func updatePreflightFallbackDisplay(_ display: ConnectedDisplay) {
-        guard var current = activePreflightPlan else { return }
+        guard let current = activePreflightPlan else { return }
         var selections: [String: String] = [:]
         for item in current.items {
             if case .ambiguous(_, _, let selectedID, _) = item.status, let selectedID {

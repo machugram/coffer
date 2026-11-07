@@ -249,7 +249,35 @@ Turn Tidy's internal agent dispatcher into a complete local MCP server for Curso
 - **`tidy://mcp/...` URL Routing (`TidyURLCommandRouter`):**
   - Route `tidy://mcp/tether`, `tidy://mcp/stage`, `tidy://mcp/diagnose`, `tidy://mcp/snapshot`, and `tidy://mcp/restore`.
 - **Standalone `scripts/tidy-mcp` Stdio JSON-RPC 2.0 Server:**
-  - Zero-dependency MCP server over `stdin`/`stdout` implementing `initialize`, `tools/list`, and `tools/call` over `~/.config/tidy/` and `tidy://` URL commands.
+  - Zero-dependency MCP server over `stdin`/`stdout` implementing `initialize`, `tools/list`, and `tools/call` over `~/.config/tidy/` and `tidy://` URL commands, including `tidy_project_to_airplay_tv`.
+
+## Recommended Backlog (Phases 15–20 — Noted, Not Yet Built)
+
+High-leverage next milestones identified from live hardware testing, the competitive intelligence audit ([docs/WORKSPACE_STATE_AND_COMPETITORS.md](docs/WORKSPACE_STATE_AND_COMPETITORS.md)), and the `tidy-mcp` / AirPlay workflows:
+
+1. **Phase 15 — Visual Zone Inspector UI for `windowTitleHint` & `launchTarget`**
+   - *Why:* `AppAssignment` already supports `windowTitleHint` (e.g. `"door"` vs. `"payments-api"` for two Cursor windows) and `launchTarget` (e.g. `"~/Documents/door"` or `"http://localhost:3000"`) in the JSON schema and runtime engine, but currently requires editing `~/.config/tidy/layouts/*.json` by hand.
+   - *Scope:* Add two inline fields (`Window / Repo Hint` and `Launch Path / URL` with a folder picker) in `LayoutEditorView`'s zone inspector bar whenever a zone has an assigned app, plus a 1-click *"Grab title from active window"* button.
+
+2. **Phase 16 — Visual Multi-Monitor Spanning Canvas Editor (`secondaryScreenSlices` UI)**
+   - *Why:* `SavedLayout.secondaryScreenSlices` and `LayoutApplyCoordinator.executeSpanningLayouts` already execute multi-screen workspaces and merge them into a single 1-click Undo transaction, but the canvas editor currently edits one target display per layout.
+   - *Scope:* Allow toggling **"Span across monitors"** in the Connected Monitors Strip so clicking Monitor 1, Monitor 2, or an AirPlay TV edits that screen's slice directly inside a single unified workspace file.
+
+3. **Phase 17 — Native System-Wide Global Hotkey Engine (`Carbon RegisterEventHotKey`)**
+   - *Why:* `ShortcutValidator` and `TidyConfig.shortcuts` validate and persist chords (`opt+cmd+d`, `opt+cmd+1…9`) to `~/.config/tidy/config.json`, but system-wide key interception when Tidy is in the background is not yet wired to OS event hotkeys.
+   - *Scope:* Register validated chords via Carbon `RegisterEventHotKey` (zero Accessibility EventTap overhead, zero idle CPU, works even in secure input contexts) to trigger `toggleEditor`, `applyLayout(id)`, `undo`, and `toggleScreenBlocking` globally.
+
+4. **Phase 18 — AirPlay TV Presenter Mode & Confidential App Guard**
+   - *Why:* When projecting apps onto a conference-room or living-room AirPlay TV (`tidy_project_to_airplay_tv`), notifications or stray windows from Slack, Mail, iMessage, or 1Password can accidentally appear on the TV.
+   - *Scope:* Add a `confidentialBundleIDs` guard list + **Presenter Split Mode**: automatically keep private comms apps pinned to the MacBook's built-in Retina display, project only the demo/dashboard zones onto the AirPlay TV, and optionally stage speaker notes + terminal on the laptop.
+
+5. **Phase 19 — Non-Destructive "Clean Stage" (Park & Restore Unassigned Windows)**
+   - *Why:* Applying a 2-app workspace over 12 clutter windows leaves the other 10 windows visible behind gaps or when switching apps, while competitors' "Quit/Hide others" is destructive.
+   - *Scope:* Add an opt-in per-layout `parkUnassignedWindows: Bool` mode that captures the frames/visibility of unassigned windows on the target monitor into `LayoutUndoTransaction`, gently hides or minimizes them during the session, and restores them all on 1-click **Undo Apply**.
+
+6. **Phase 20 — Bidirectional Live WindowServer Bridge in `scripts/tidy-mcp`**
+   - *Why:* `scripts/tidy-mcp` currently reads `~/.config/tidy/` directly and sends fire-and-forget `open -g "tidy://mcp/..."` commands to the app, but doesn't read back live `CGWindowList` / `NSScreen` frames or post-apply clamp diagnostics in the JSON-RPC response payload.
+   - *Scope:* Have `TidyURLCommandRouter` write a lightweight atomic status/topology snapshot to `~/.config/tidy/.runtime-state.json` (or query CoreGraphics via `swift -e` fallback when `Tidy.app` isn't running) so `tidy_inspect_desktop_topology` and `tidy_diagnose_layout_fit` return live pixel coordinates, active AirPlay receivers, and exact `movedOutcomes` synchronously to the calling agent.
 
 ## Architecture guidance
 

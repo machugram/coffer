@@ -33,8 +33,8 @@ struct ApplyPreflightSheetView: View {
 
                 footer(for: plan)
             }
-            .padding(18)
-            .frame(width: 560)
+            .padding(14)
+            .frame(width: 480)
         }
     }
 

@@ -156,16 +156,36 @@ enum DisplayGeometry {
     }
 
     static func matchDisplay(_ reference: DisplayReference, in connected: [ConnectedDisplay]) -> ConnectedDisplay? {
+        // Tier 1: Exact hardware UUID match.
         if let uuid = reference.displayUUID, !uuid.isEmpty,
            let byUUID = connected.first(where: { $0.reference.displayUUID == uuid }) {
             return byUUID
         }
-        return connected.first { candidate in
+        // Tier 2a: Exact localizedName + resolution + scaleFactor match.
+        if let exact = connected.first(where: { candidate in
             candidate.reference.localizedName.caseInsensitiveCompare(reference.localizedName) == .orderedSame &&
             candidate.reference.pixelWidth == reference.pixelWidth &&
             candidate.reference.pixelHeight == reference.pixelHeight &&
             abs(candidate.reference.scaleFactor - reference.scaleFactor) < 0.05
+        }) {
+            return exact
         }
+        // Tier 2b: AirPlay / Sidecar / Wireless Display stream-resolution & ephemeral-UUID tolerance.
+        // Virtual AirPlay displays can rotate their CGDisplay UUID across Wi-Fi sessions and renegotiate
+        // stream dimensions (e.g. 1080p vs 720p or "Optimize for Apple TV" vs "Optimize for Mac").
+        if let byWirelessName = connected.first(where: { candidate in
+            (reference.isAirPlayOrWireless || candidate.reference.isAirPlayOrWireless) &&
+            candidate.reference.localizedName.caseInsensitiveCompare(reference.localizedName) == .orderedSame
+        }) {
+            return byWirelessName
+        }
+        if reference.isAirPlayOrWireless {
+            let wirelessCandidates = connected.filter(\.reference.isAirPlayOrWireless)
+            if wirelessCandidates.count == 1 {
+                return wirelessCandidates[0]
+            }
+        }
+        return nil
     }
 
     /// Picks the connected display that contains the largest portion of `windowFrame`, or falls back to the first display.
@@ -495,17 +515,19 @@ final class AccessibilityWindowAdapter: WindowManaging {
             windowID: window.id
         )
 
-        // Schedule a lightweight settle pass (+75ms) for Electron/WebKit apps (e.g. Obsidian, Cursor, Safari)
-        // whose internal runloop may coalesce rapid position+size changes.
+        // Schedule lightweight settle passes (+75ms for local Electron/WebKit runloop coalescing,
+        // and +180ms for wireless AirPlay / Sidecar virtual framebuffer latency ~30-60ms).
         if !wasFullScreen {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 75_000_000)
-                if let current = Self.readAXFrame(of: matchedAXWindow),
-                   (abs(current.minX - targetFrame.minX) > 2 ||
-                    abs(current.minY - targetFrame.minY) > 2 ||
-                    abs(current.width - targetFrame.width) > 2 ||
-                    abs(current.height - targetFrame.height) > 2) {
-                    _ = Self.applyFrameCrossDisplaySafe(to: matchedAXWindow, targetFrame: targetFrame, appName: window.appDisplayName, windowID: window.id)
+            for delayNs: UInt64 in [75_000_000, 180_000_000] {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: delayNs)
+                    if let current = Self.readAXFrame(of: matchedAXWindow),
+                       (abs(current.minX - targetFrame.minX) > 2 ||
+                        abs(current.minY - targetFrame.minY) > 2 ||
+                        abs(current.width - targetFrame.width) > 2 ||
+                        abs(current.height - targetFrame.height) > 2) {
+                        _ = Self.applyFrameCrossDisplaySafe(to: matchedAXWindow, targetFrame: targetFrame, appName: window.appDisplayName, windowID: window.id)
+                    }
                 }
             }
         }

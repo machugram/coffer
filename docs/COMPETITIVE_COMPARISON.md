@@ -6,7 +6,7 @@
 
 ---
 
-## 10 Reasons Power Users Choose Tidy Over Competitors
+## 11 Reasons Power Users Choose Tidy Over Competitors
 
 1. **Visual Display Canvas vs. Settings Forms**
    - *Competitors:* Rectangle Pro and Moom configure saved layouts inside Settings tables, preset dropdowns, and coordinate fields. Tiling WMs have no visual editor at all.
@@ -35,13 +35,16 @@
 9. **No-Side-Effect Apply Preflight + 1-Click Workspace Undo**
    - *Competitors:* Fire-and-forget layout execution with no preview of missing or multi-window apps.
    - *Tidy:* Offers both 1-click **Apply Now** (`⌘↩`) and a zero-side-effect **Preflight** sheet, plus 1-click **Undo Apply** that restores the pre-apply frames of every moved window.
-10. **Zero Background Polling & No SIP Modification**
+10. **Wireless AirPlay TV / Apple TV Adaptation + MCP Agentic TV Projection (`tidy_project_to_airplay_tv`)**
+    - *Competitors:* Treat AirPlay TVs as disconnected when macOS rotates the virtual display UUID across Wi-Fi sessions or renegotiates stream resolution (`1080p` ↔ `720p`), and offer zero MCP tools for AI coding agents to project apps onto a TV.
+    - *Tidy:* Automatically matches wireless AirPlay / Sidecar displays across stream-resolution changes (`DisplayReference.isAirPlayOrWireless`), runs a `+180ms` Wi-Fi framebuffer settle pass, and exposes `tidy_project_to_airplay_tv` so Cursor or Claude Code can beam Safari previews, iOS Simulator, or dashboards onto an AirPlay TV without disturbing your Mac coding screen.
+11. **Zero Background Polling & No SIP Modification**
     - *Competitors:* Tiling WMs run continuous background hooks/daemons (and `yabai` requires disabling SIP for advanced space/window control).
     - *Tidy:* Uses standard macOS Accessibility strictly on user action (`0%` idle CPU).
 
 ---
 
-## Feature-by-Feature Comparison Matrix (18 Dimensions)
+## Feature-by-Feature Comparison Matrix (20 Dimensions)
 
 | Feature | Rectangle Pro | Magnet / Moom | Raycast WM | yabai / Aerospace | **Tidy for macOS** |
 |---|---|---|---|---|---|
@@ -51,15 +54,17 @@
 | **4. Connected Monitors Topology Strip** | ❌ No | ❌ No | ❌ No | ❌ No | ✅ **Left-to-right physical strip + mini maps** |
 | **5. `Regular` vs. `Work` Setup Profiles** | ❌ Separate layouts | ⚠️ Display count | ❌ No | ⚠️ Shell scripts | ✅ **Per-layout Regular & Work screen targets** |
 | **6. Identical Dual-Monitor UUID Sync** | ⚠️ Name/order | ❌ No | ❌ No | ✅ Display ID | ✅ **UUID-first + auto-rename sync on hotplug** |
-| **7. Capture Screen → Editable Canvas** | ⚠️ Saves to form | ⚠️ Snapshot coords | ❌ No | ❌ No | ✅ **Snaps live windows into gapless draft** |
-| **8. Smart Min-Width Neighbor Reflow** | ❌ Overlaps | ❌ Overlaps | ❌ Overlaps | ⚠️ Clips / forces | ✅ **Reads actual AX size & shifts neighbors** |
-| **9. Unminimize Dock Windows into Zone** | ⚠️ Opt-in setting | ❌ No | ❌ No | ❌ No | ✅ **Unhides, unminimizes, raises + settle pass** |
-| **10. Exit Full Screen & Place in Zone** | ❌ Ignored in FS | ❌ No | ❌ No | ⚠️ Space rules | ✅ **Exits FS + post-animation placement passes** |
-| **11. Electron `AXUnknown` + Ghost Filter** | ✅ Yes | ✅ Yes | ✅ Yes | ⚠️ Needs rules | ✅ **Handles `AXUnknown` + off-screen filter** |
-| **12. Fixed-Aspect Apps (iOS Simulator)** | ✅ Yes | ⚠️ Partial | ✅ Yes | ⚠️ Float rule | ✅ **Positions cleanly when size is locked** |
-| **13. Screen Blocking (Privacy Shield)** | ❌ Hides/quits | ❌ No | ❌ No | ❌ No | ✅ **Shields zones or other screens (`Esc` clear)** |
-| **14. No-Side-Effect Apply Preflight** | ❌ Immediate fire | ❌ Immediate fire | ❌ Immediate fire | ❌ Continuous | ✅ **Inspect matches/missing/ambiguous first** |
-| **15. 1-Click Full Workspace Undo** | ❌ Single window | ✅ Revert state | ❌ No | ❌ No | ✅ **Restores pre-apply geometry of all windows** |
-| **16. Git-Diffable `~/.config` Dotfiles** | ❌ Plist / export | ❌ Plist | ❌ Cloud / opaque | ✅ `~/.config` | ✅ **`~/.config/tidy/` live two-way sync** |
-| **17. Automatic `last-known-good` Backup** | ❌ No | ❌ No | ❌ No | ❌ No | ✅ **Bad hand-edits never wipe your library** |
-| **18. Zero Idle CPU / No SIP Disable** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ Daemon / SIP | ✅ **0% idle CPU · on-demand Accessibility** |
+| **7. AirPlay TV / Sidecar Stream Adaptation** | ⚠️ Breaks on resize | ❌ Fixed coords | ❌ No | ⚠️ Static rules | ✅ **Tolerates Wi-Fi UUID & `720p`/`1080p` shifts** |
+| **8. MCP Agentic TV Projection (`AirPlay`)** | ❌ No MCP | ❌ No MCP | ❌ No TV MCP | ❌ No MCP | ✅ **`tidy_project_to_airplay_tv` + 1-call restore** |
+| **9. Capture Screen → Editable Canvas** | ⚠️ Saves to form | ⚠️ Snapshot coords | ❌ No | ❌ No | ✅ **Snaps live windows into gapless draft** |
+| **10. Smart Min-Width Neighbor Reflow** | ❌ Overlaps | ❌ Overlaps | ❌ Overlaps | ⚠️ Clips / forces | ✅ **Reads actual AX size & shifts neighbors** |
+| **11. Unminimize Dock Windows into Zone** | ⚠️ Opt-in setting | ❌ No | ❌ No | ❌ No | ✅ **Unhides, unminimizes, raises + settle pass** |
+| **12. Exit Full Screen & Place in Zone** | ❌ Ignored in FS | ❌ No | ❌ No | ⚠️ Space rules | ✅ **Exits FS + post-animation placement passes** |
+| **13. Electron `AXUnknown` + Ghost Filter** | ✅ Yes | ✅ Yes | ✅ Yes | ⚠️ Needs rules | ✅ **Handles `AXUnknown` + off-screen filter** |
+| **14. Fixed-Aspect Apps (iOS Simulator)** | ✅ Yes | ⚠️ Partial | ✅ Yes | ⚠️ Float rule | ✅ **Positions cleanly when size is locked** |
+| **15. Screen Blocking (Privacy Shield)** | ❌ Hides/quits | ❌ No | ❌ No | ❌ No | ✅ **Shields zones or other screens (`Esc` clear)** |
+| **16. No-Side-Effect Apply Preflight** | ❌ Immediate fire | ❌ Immediate fire | ❌ Immediate fire | ❌ Continuous | ✅ **Inspect matches/missing/ambiguous first** |
+| **17. 1-Click Full Workspace Undo** | ❌ Single window | ✅ Revert state | ❌ No | ❌ No | ✅ **Restores pre-apply geometry of all windows** |
+| **18. Git-Diffable `~/.config` Dotfiles** | ❌ Plist / export | ❌ Plist | ❌ Cloud / opaque | ✅ `~/.config` | ✅ **`~/.config/tidy/` live two-way sync** |
+| **19. Automatic `last-known-good` Backup** | ❌ No | ❌ No | ❌ No | ❌ No | ✅ **Bad hand-edits never wipe your library** |
+| **20. Zero Idle CPU / No SIP Disable** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ Daemon / SIP | ✅ **0% idle CPU · on-demand Accessibility** |

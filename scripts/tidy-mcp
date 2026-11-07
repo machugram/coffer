@@ -2,10 +2,11 @@
 """
 tidy-mcp — Local Model Context Protocol (MCP) stdio JSON-RPC 2.0 server for Tidy for macOS.
 
-Exposes Tidy's 7 spatial workspace tools to Cursor, Claude Code, Codex, and Windsurf:
+Exposes Tidy's 8 spatial workspace tools to Cursor, Claude Code, Codex, and Windsurf:
   - tidy_inspect_desktop_topology
   - tidy_stage_task_workspace
   - tidy_tether_companion_window
+  - tidy_project_to_airplay_tv
   - tidy_diagnose_layout_fit
   - tidy_focus_session
   - tidy_snapshot_and_codify
@@ -59,8 +60,23 @@ TOOLS = [
                 "taskName": {"type": "string"},
                 "bundleIDs": {"type": "array", "items": {"type": "string"}},
                 "primaryRatio": {"type": "number", "default": 0.55},
+                "screen": {"type": "string", "description": "Optional target display name or 'airplay' / 'tv'."},
             },
             "required": ["taskName", "bundleIDs"],
+        },
+    },
+    {
+        "name": "tidy_project_to_airplay_tv",
+        "description": "Beams/stages 1-4 apps (Safari preview, Simulator, logs, dashboards, or slides) onto an AirPlay TV, Apple TV, or wireless Sidecar display in a gapless layout while keeping the primary Mac coding screen untouched.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "taskName": {"type": "string", "default": "AirPlay TV Workspace"},
+                "bundleIDs": {"type": "array", "items": {"type": "string"}},
+                "primaryRatio": {"type": "number", "default": 0.50},
+                "screen": {"type": "string", "description": "Optional AirPlay receiver / TV display name substring."},
+            },
+            "required": ["bundleIDs"],
         },
     },
     {
@@ -169,9 +185,30 @@ def handle_tool_call(name: str, args: dict) -> dict:
         task_name = args.get("taskName", "Agent Task")
         apps = ",".join(args.get("bundleIDs", []))
         ratio = args.get("primaryRatio", 0.55)
-        q = urllib.parse.urlencode({"name": task_name, "apps": apps, "ratio": ratio})
+        params = {"name": task_name, "apps": apps, "ratio": ratio}
+        if args.get("screen"):
+            params["screen"] = args["screen"]
+        q = urllib.parse.urlencode(params)
         open_tidy_url(f"tidy://mcp/stage?{q}")
         return {"content": [{"type": "text", "text": f"Staged '{task_name}' with [{apps}]."}]}
+
+    if name == "tidy_project_to_airplay_tv":
+        task_name = args.get("taskName", "AirPlay TV Workspace")
+        apps = ",".join(args.get("bundleIDs", []))
+        ratio = args.get("primaryRatio", 0.50)
+        params = {"name": task_name, "apps": apps, "ratio": ratio}
+        if args.get("screen"):
+            params["screen"] = args["screen"]
+        q = urllib.parse.urlencode(params)
+        open_tidy_url(f"tidy://mcp/airplay?{q}")
+        return {
+            "content": [
+                {
+                    "type": "text",
+                    "text": f"Projected [{apps}] onto AirPlay TV ('{task_name}', ratio={ratio}) without disturbing primary Mac display.",
+                }
+            ]
+        }
 
     if name == "tidy_diagnose_layout_fit":
         target_name = (args.get("layoutName") or "").lower()

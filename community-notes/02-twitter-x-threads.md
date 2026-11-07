@@ -154,3 +154,18 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 >
 > Fix: rank exact-span merge candidates by `(neighborCount, countDistinctInteriorBoundaries)` so the direct sibling (`2` interior dividers vs `3`) always wins.
 
+### Standalone Post 10 (Using a TV over AirPlay as an Agent-Managed Workspace via MCP)
+> Wild capability we just added to `Tidy` + `tidy-mcp` that no other macOS window manager has:
+>
+> **Native AirPlay TV / Apple TV Workspace Support + MCP TV Projection (`tidy_project_to_airplay_tv`)**.
+>
+> When you connect an Apple TV or AirPlay 2 Smart TV as a Separate Display, naive window managers break across reconnects because:
+> 1. AirPlay virtual displays can rotate their `CGDisplayCreateUUIDFromDisplayID` per Wi-Fi session
+> 2. Stream resolution dynamically negotiates between `1920×1080` and `1280×720` (or shifts `16:10` → `16:9` when mirroring)
+> 3. Compressed Wi-Fi framebuffers have `~30–60ms` latency that can drop single-shot AX resizes.
+>
+> We added wireless stream-resolution-tolerant display matching (`DisplayReference.isAirPlayOrWireless`), a `+180ms` wireless settle pass, and a new MCP tool: `tidy_project_to_airplay_tv`.
+>
+> Now Cursor or Claude Code can beam your live Safari preview + iOS Simulator or observability logs straight onto the living-room or conference-room TV over AirPlay while keeping your MacBook coding screen 100% untouched—and pull everything back in one call with `tidy_restore_checkpoint()`.
+
+

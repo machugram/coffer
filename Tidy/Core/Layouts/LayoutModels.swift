@@ -151,6 +151,48 @@ struct DisplayReference: Codable, Equatable, Hashable, Sendable {
         pixelHeight: 1964,
         scaleFactor: 2.0
     )
+
+    /// Returns `true` when this display represents an AirPlay receiver (Apple TV, AirPlay 2 Smart TV, AirPlay-to-Mac)
+    /// or a wireless Sidecar iPad extended display.
+    var isAirPlayOrWireless: Bool {
+        let lowerName = localizedName.lowercased()
+        let lowerUUID = (displayUUID ?? "").lowercased()
+        if lowerUUID.contains("airplay") || lowerUUID.contains("sidecar") || lowerUUID.contains("virtual") {
+            return true
+        }
+        let keywords = [
+            "airplay",
+            "apple tv",
+            "sidecar",
+            "ipad",
+            "roku",
+            "webos",
+            "bravia",
+            "samsung",
+            "vizio",
+            "fire tv",
+            "chromecast",
+            "living room",
+            "conference room",
+            "boardroom",
+        ]
+        if keywords.contains(where: { lowerName.contains($0) }) {
+            return true
+        }
+        let tokens = lowerName.split { !$0.isLetter && !$0.isNumber }
+        return tokens.contains("tv")
+    }
+
+    var systemIconName: String {
+        if isAirPlayOrWireless {
+            return "airplayvideo"
+        }
+        let lower = localizedName.lowercased()
+        if lower.contains("built-in") || lower.contains("retina") || lower.contains("macbook") {
+            return "laptopcomputer"
+        }
+        return "display"
+    }
 }
 
 /// Per-setup target screen mappings so a single layout knows which monitor to use in Regular vs Work setups.

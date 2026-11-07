@@ -532,9 +532,9 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         ]
 
         // 1) Time-of-day matching (including overnight 21:00 -> 03:00 window)
-        XCTAssertEqual(state.recommendedLayout(forHour: 10, focusMode: .none)?.id, "work-rig")
-        XCTAssertEqual(state.recommendedLayout(forHour: 23, focusMode: .none)?.id, "night-rig")
-        XCTAssertEqual(state.recommendedLayout(forHour: 1, focusMode: .none)?.id, "night-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 10, focusMode: FocusModeKind.none)?.id, "work-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 23, focusMode: FocusModeKind.none)?.id, "night-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 1, focusMode: FocusModeKind.none)?.id, "night-rig")
 
         // 2) Triggering `tidy://focus?mode=work` switches SetupProfile to `.work` and applies `work-rig` on the Ultrawide display
         XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://focus?mode=work")), appState: state))
@@ -701,5 +701,112 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
 
         // 3) Verify tidy://mcp/diagnose URL route
         XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://mcp/diagnose?name=Agent%20Rig")), appState: state))
+    }
+
+    func testAirPlayTVDisplayResolutionAdaptationAndMCPProjectToAirPlayTV() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+
+        let builtIn = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "builtin-uuid",
+                localizedName: "Built-in Retina Display",
+                pixelWidth: 3024,
+                pixelHeight: 1964,
+                scaleFactor: 2.0
+            ),
+            usableFrame: CGRect(x: 0, y: 25, width: 1512, height: 957),
+            fullFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        )
+        // Session 1: Living Room Apple TV connected at 1080p (`1920×1080`, ephemeral UUID `airplay-session-1`).
+        let airplay1080p = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "airplay-session-1",
+                localizedName: "Living Room Apple TV",
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080),
+            fullFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [builtIn, airplay1080p]
+
+        let state = AppState(configStore: store, windowManager: fake)
+        let mcp = TidyMCPDispatcher(appState: state)
+
+        XCTAssertTrue(airplay1080p.reference.isAirPlayOrWireless)
+        XCTAssertFalse(builtIn.reference.isAirPlayOrWireless)
+
+        // Save a layout targeting the 1080p Apple TV.
+        var tvLayout = SavedLayout.starterTwoColumn(
+            id: "tv-wall",
+            name: "TV Wall",
+            display: airplay1080p.reference
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: "zone-left",
+            in: &tvLayout
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.iphonesimulator", displayName: "Simulator"),
+            toZone: "zone-right",
+            in: &tvLayout
+        )
+        try state.saveLayout(tvLayout)
+
+        // Session 2: User reconnects to Living Room Apple TV over Wi-Fi; macOS assigns a new session UUID (`airplay-session-2`)
+        // and negotiates a 720p stream (`1280×720`).
+        let airplay720p = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "airplay-session-2",
+                localizedName: "Living Room Apple TV",
+                pixelWidth: 1280,
+                pixelHeight: 720,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: 1512, y: 0, width: 1280, height: 720),
+            fullFrame: CGRect(x: 1512, y: 0, width: 1280, height: 720),
+            appKitFrame: CGRect(x: 1512, y: 0, width: 1280, height: 720)
+        )
+        fake.displays = [builtIn, airplay720p]
+        state.syncConnectedDisplays()
+
+        let origCursor = CGRect(x: 40, y: 60, width: 1200, height: 850)
+        let origSafari = CGRect(x: 120, y: 90, width: 900, height: 700)
+        let origSimulator = CGRect(x: 200, y: 120, width: 400, height: 800)
+
+        fake.windows = [
+            DiscoveredWindow(id: "cur-1", processIdentifier: 1, bundleIdentifier: "com.todesktop.230313mzl4w4u92", appDisplayName: "Cursor", disambiguationLabel: "Cursor", frame: origCursor, isFrontmostApp: true),
+            DiscoveredWindow(id: "saf-1", processIdentifier: 2, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: origSafari, isFrontmostApp: false),
+            DiscoveredWindow(id: "sim-1", processIdentifier: 3, bundleIdentifier: "com.apple.iphonesimulator", appDisplayName: "Simulator", disambiguationLabel: "Simulator (Minimized)", frame: origSimulator, isFrontmostApp: false, isMinimized: true),
+        ]
+
+        // 1) Topology inspection marks Living Room Apple TV with `isAirPlayOrWireless == true`.
+        let topology = mcp.inspectDesktopTopology()
+        XCTAssertEqual(topology.screens.count, 2)
+        XCTAssertEqual(topology.screens[1].localizedName, "Living Room Apple TV")
+        XCTAssertTrue(topology.screens[1].isAirPlayOrWireless)
+
+        // 2) `tidy_project_to_airplay_tv` (via URL router) projects Safari + Simulator onto the 720p Apple TV (`X = 1512`, `640×720` each)
+        // while leaving Cursor completely untouched on the Built-in Retina Display!
+        XCTAssertTrue(
+            TidyURLCommandRouter.handle(
+                try XCTUnwrap(URL(string: "tidy://mcp/airplay?name=TV%20Demo&apps=com.apple.Safari,com.apple.iphonesimulator&ratio=0.5")),
+                appState: state
+            )
+        )
+        XCTAssertNil(fake.movedFrames["cur-1"])
+        XCTAssertEqual(fake.movedFrames["saf-1"], CGRect(x: 1512, y: 0, width: 640, height: 720))
+        XCTAssertEqual(fake.movedFrames["sim-1"], CGRect(x: 2152, y: 0, width: 640, height: 720))
+
+        // 3) `tidy_restore_checkpoint` pulls Safari & Simulator off the AirPlay TV back to their exact Mac frames.
+        let undoReport = try XCTUnwrap(mcp.restoreCheckpoint())
+        XCTAssertEqual(undoReport.restoredCount, 2)
+        XCTAssertEqual(fake.movedFrames["saf-1"], origSafari)
+        XCTAssertEqual(fake.movedFrames["sim-1"], origSimulator)
     }
 }

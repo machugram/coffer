@@ -1,9 +1,9 @@
-# Technical Field Notes — 17 Non-Obvious macOS WindowServer, Accessibility, Geometry, Performance & MCP Findings
+# Technical Field Notes — 18 Non-Obvious macOS WindowServer, Accessibility, Geometry, AirPlay, Performance & MCP Findings
 
 **Project:** Tidy for macOS (Native Swift / SwiftUI Workspace Manager)  
 **Test Hardware:** Apple M3 Pro · 3 Displays (`Built-in Retina XDR` `3024×1964` at `X = 0`, `DELL P2419H (1)` `1920×1080` at `X = -1920`, `DELL P2419H (2)` `1920×1080` at `X = -3840`)  
 **Recovered via:** `/recover-community-findings`  
-**Re-recovery audit (2026-11-07):** Mined `git log` commits `9358d1a…f99db9e` plus the current session. Findings 1–15 verified against current code; Findings 16–17 recovered from multi-window repo-hint disambiguation (`172a0eb`), cold-start preflight (`c22efca`), full 7-tool MCP stdio server (`b0be099`), and layout editor `Delete`-key + gapless sibling-merge UX (`f99db9e`). Current suite: **35 tests, all passing**.
+**Re-recovery audit (2026-11-07):** Mined `git log` commits `9358d1a…3db9803` plus the current session. Findings 1–15 verified against current code; Findings 16–18 recovered from multi-window repo-hint disambiguation (`172a0eb`), cold-start preflight (`c22efca`), 8-tool MCP stdio server + AirPlay TV projection (`b0be099` + `tidy_project_to_airplay_tv`), and layout editor `Delete`-key + gapless sibling-merge UX (`f99db9e`). Current suite: **38 tests, all passing**.
 
 ---
 
@@ -354,7 +354,29 @@ Multi-window zone assignment is a **stateful bipartite matching problem**:
 - **Sequential `⌫` selection transfer:** After deleting a zone with center `(centerX, centerY)`, automatically select whichever remaining zone now covers `(centerX, centerY)` so pressing `⌫` repeatedly collapses zones down to 1 in a fluid sequence.
 - Verified by `testDeleteKeyCommandInLayoutEditorDeletesSelectedZoneAndSelectsExpandingNeighbor`, `testDeleteKeyCommandRespectsTextFieldEditingAndModalState`, and `testRemoveZonePrefersDirectSplitSiblingAndHandlesPinwheelOverhang`.
 
+---
 
+## Finding 18 — Wireless AirPlay / Apple TV Virtual Displays: Ephemeral Session UUIDs, Dynamic Stream Resolution Negotiation (`720p` ↔ `1080p`), & MCP TV Projection (`tidy_project_to_airplay_tv`)
 
+### 1. The Naive Assumption
+1. A saved workspace bound to an external monitor by hardware `CGDisplayCreateUUIDFromDisplayID` (Tier 1) or exact `localizedName + pixelWidth + pixelHeight + scaleFactor` (Tier 2) will reconnect cleanly to an Apple TV, AirPlay 2 Smart TV, or Sidecar iPad.
+2. All Apple wireless Continuity features (AirPlay Extended Display, AirPlay Mirroring, In-App AirPlay Video, and Universal Control) expose an `NSScreen` that a window manager can tile.
 
+### 2. What Actually Happened in the Wild
+1. **Ephemeral session UUIDs & dynamic Wi-Fi stream resolution (`1080p` → `720p`):** When you connect to `"Living Room Apple TV"` in **Use as Separate Display** mode, `WindowServer` mounts a virtual framebuffer in `NSScreen.screens`. However, across Wi-Fi reconnects (or when toggling *"Optimize for Apple TV"* vs. *"Optimize for Mac"*, or when Wi-Fi congestion drops the stream from `1920×1080` to `1280×720`), macOS can assign a fresh session `displayUUID` (`"airplay-session-2"`) *and* change `pixelWidth × pixelHeight` (`1920×1080` → `1280×720`). Strict UUID or exact-resolution matching rejects the TV as "disconnected" even though `"Living Room Apple TV"` is active right in front of the user!
+2. **Compressed Wi-Fi framebuffer latency (`~30–60ms`):** Over Wi-Fi AirPlay, virtual display mode commits and cross-display `AXUIElement` frame updates can lag behind local DisplayPort monitors by 1–3 frames, occasionally outlasting a single `+75ms` verification check.
+3. **Why Universal Control & In-App Video AirPlay cannot be tiled:**
+   - **AirPlay Extended Display ("Use as Separate Display"):** Mounts a real virtual `NSScreen` in `WindowServer` → **Full support** (tiling, live zone overlay, and `NSPanel` privacy shields).
+   - **AirPlay Mirroring ("Mirror Built-in Display"):** Often shifts a `16:10` MacBook (`1512×982pt`) to `16:9` (`1920×1080pt`) → **Full support** because Tidy projects normalized `[0, 1] × [0, 1]` zones rather than hardcoded pixel coordinates.
+   - **In-App Video AirPlay / Single-Window Share:** Streams a single media buffer over the network without creating an `NSScreen`.
+   - **Universal Control:** Forwards HID mouse/keyboard events to a separate `iPadOS` or `macOS` kernel (requires Sidecar *"Extend Display"* to act as a Mac `NSScreen`).
+
+### 3. The Root Cause
+Unlike wired DisplayPort/HDMI monitors with a static hardware EDID burned into the panel controller, AirPlay and Sidecar displays are network-negotiated virtual framebuffers whose session UUID and pixel dimensions vary dynamically with Wi-Fi quality and scaling mode.
+
+### 4. The Fix (`LayoutModels.swift`, `WindowManaging.swift`, `TidyMCPTools.swift`, `TidyURLCommandRouter.swift`, `scripts/tidy-mcp`)
+- **Wireless display detection & Tier 2b stream-resolution-tolerant matching:** Added `DisplayReference.isAirPlayOrWireless` and a Tier 2b wireless matcher in `DisplayGeometry.matchDisplay` that resolves AirPlay / Apple TV / Sidecar displays by `localizedName` (or single active wireless receiver) even when `displayUUID` and negotiated stream resolution (`1920×1080` ↔ `1280×720`) change across sessions, automatically projecting normalized `[0, 1]` zones onto the current stream dimensions.
+- **Dual `+75ms` and `+180ms` settle passes:** Added a second `+180ms` post-move verification pass in `AccessibilityWindowAdapter.setWindowFrame` to absorb `30–60ms` Wi-Fi framebuffer latency.
+- **8th MCP primitive (`tidy_project_to_airplay_tv` / `tidy://mcp/airplay`):** Exposed a dedicated MCP tool so AI coding agents (Cursor, Claude Code) can inspect `isAirPlayOrWireless` in `tidy_inspect_desktop_topology()` and beam 1–4 apps (Safari preview, iOS Simulator, observability dashboards, or terminal logs) onto a living-room or conference-room TV over AirPlay (`X = 1512, 640×720` each) while leaving `Cursor` untouched on the primary Mac display—and pull everything back to the Mac in one call with `tidy_restore_checkpoint()`.
+- Verified by `testAirPlayTVDisplayResolutionAdaptationAndMCPProjectToAirPlayTV`.
 

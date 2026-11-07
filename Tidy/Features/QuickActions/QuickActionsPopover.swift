@@ -1,28 +1,19 @@
 import AppKit
 import SwiftUI
 
-/// Refined compact menu bar companion:
-/// - Regular / Work setup profile switcher
-/// - Saved layouts with one-click Review & Apply (opens preflight in the editor window)
-/// - 1-click Undo when a recent layout apply exists
-/// - Visual 3×3 quick placement grid for the focused window
-/// - Screen Blocking, Capture from screen, and Edit layouts
+/// Sleek, compact menu bar companion (`276pt` wide):
+/// - Combined header + Regular/Work setup toggle on a single row
+/// - Compact workspace list with 1-click Apply and Preflight preview
+/// - Slim 1-row quick-snap icon bar for the focused window
+/// - Compact footer for Screen Blocking, Capture, Rotate, and Editor (`⌥⌘D`)
 struct QuickActionsPopover: View {
     @Environment(AppState.self) private var appState
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
 
-    private let placementColumns = [
-        GridItem(.flexible(), spacing: 6),
-        GridItem(.flexible(), spacing: 6),
-        GridItem(.flexible(), spacing: 6),
-    ]
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-
-            setupSwitchBar
+        VStack(alignment: .leading, spacing: 8) {
+            headerBar
 
             Divider()
 
@@ -32,21 +23,21 @@ struct QuickActionsPopover: View {
                 Button {
                     appState.undoLastLayoutApplication()
                 } label: {
-                    HStack {
+                    HStack(spacing: 6) {
                         Image(systemName: "arrow.uturn.backward.circle.fill")
                             .foregroundStyle(Color.accentColor)
                         Text("Undo '\(undo.layoutName)'")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.medium))
                         Spacer()
-                        Text("\(undo.priorWindows.count) win")
-                            .font(.caption2)
+                        Text("\(undo.priorWindows.count)w")
+                            .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.accentColor.opacity(0.12))
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.11))
                     )
                 }
                 .buttonStyle(.plain)
@@ -54,26 +45,28 @@ struct QuickActionsPopover: View {
 
             Divider()
 
-            quickPlacementsGrid
+            quickSnapStrip
 
             Divider()
 
-            utilityActionsSection
+            footerActionsRow
 
             if !appState.isAccessibilityTrusted {
                 Button {
                     appState.promptForAccessibilityPermission()
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: "hand.raised.fill")
+                            .font(.caption2)
                         Text("Grant Accessibility access…")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption2.weight(.semibold))
                         Spacer()
                     }
                     .foregroundStyle(.orange)
-                    .padding(8)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(Color.orange.opacity(0.12))
                     )
                 }
@@ -82,50 +75,33 @@ struct QuickActionsPopover: View {
 
             if let diag = appState.configDiagnosticMessage {
                 Text(diag)
-                    .font(.caption2)
+                    .font(.system(size: 10))
                     .foregroundStyle(.orange)
-                    .lineLimit(2)
+                    .lineLimit(1)
             } else if let message = appState.selectedQuickActionMessage {
                 Text(message)
-                    .font(.caption2)
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
         }
-        .padding(12)
-        .frame(width: 316)
+        .padding(10)
+        .frame(width: 276)
         .onAppear {
             appState.refreshEnvironmentState()
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: ProductIdentity.menuBarSystemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
+    private var headerBar: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(appState.isAccessibilityTrusted ? Color.green : Color.orange)
+                .frame(width: 6, height: 6)
 
             Text(ProductIdentity.displayName)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
 
             Spacer()
-
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(appState.isAccessibilityTrusted ? Color.green : Color.orange)
-                    .frame(width: 6, height: 6)
-                Text(appState.isAccessibilityTrusted ? "Ready" : "Needs Access")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var setupSwitchBar: some View {
-        HStack(spacing: 8) {
-            Text("Setup")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
 
             Picker(
                 "Setup",
@@ -140,122 +116,119 @@ struct QuickActionsPopover: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 106)
         }
     }
 
     private var layoutsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("WORKSPACES (\(appState.activeSetupProfile.shortTitle.uppercased()))")
-                    .font(.system(size: 10, weight: .semibold))
+                Text("WORKSPACES")
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if appState.connectedDisplaysList.count > 1 {
-                    Button("Span All Screens") {
+                    Button("Span All") {
                         appState.applyAllScreensForActiveSetup()
                         dismiss()
                     }
                     .buttonStyle(.plain)
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                     Text("·")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
-                Button("Picker…") {
+                Button("Search…") {
                     appState.isShowingQuickPickerSheet = true
                     openEditor()
                 }
                 .buttonStyle(.plain)
-                .font(.caption2)
+                .font(.system(size: 10))
                 .foregroundStyle(Color.accentColor)
             }
 
             ForEach(appState.layouts) { layout in
                 let targetScreen = layout.resolvedTargetDisplay(for: appState.activeSetupProfile)
                 let isRecommended = (appState.recommendedLayout()?.id == layout.id)
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Button {
                         appState.selectLayout(id: layout.id)
                         openEditor()
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 4) {
                                 Text(layout.name)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.primary)
+                                    .lineLimit(1)
                                 if isRecommended {
-                                    Text("RECOMMENDED NOW")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Capsule().fill(Color.green.opacity(0.20)))
-                                        .foregroundStyle(.green)
+                                    Circle()
+                                        .fill(Color.green)
+                                        .frame(width: 5, height: 5)
+                                        .help("Recommended for current Focus / Time")
                                 }
                             }
-                            Text(
-                                "\(targetScreen.localizedName) · \(layout.zones.count)z" +
-                                (layout.focusSchedule?.badgeSummary.map { " · \($0)" } ?? "")
-                            )
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            Text("\(targetScreen.localizedName) · \(layout.zones.count)z")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
 
-                    Button("Preview") {
+                    Button {
                         appState.selectLayout(id: layout.id, forceDiscardUnsaved: true)
                         appState.beginApplyPreflight(for: layout)
                         openEditor()
+                    } label: {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
+                    .help("Preflight & review before applying")
 
                     Button("Apply") {
                         appState.selectLayout(id: layout.id, forceDiscardUnsaved: true)
                         appState.applyLayoutImmediately(layout)
                         dismiss()
                     }
-                    .controlSize(.small)
+                    .controlSize(.mini)
                     .buttonStyle(.borderedProminent)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.045))
                 )
             }
         }
     }
 
-    private var quickPlacementsGrid: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private var quickSnapStrip: some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text("SNAP FOCUSED WINDOW")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(.secondary)
 
-            LazyVGrid(columns: placementColumns, spacing: 6) {
+            HStack(spacing: 3) {
                 ForEach(QuickPlacement.allCases) { placement in
                     Button {
                         appState.performQuickPlacement(placement)
                     } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: placement.systemImage)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Color.accentColor)
-                            Text(placement.shortLabel)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
-                        )
+                        Image(systemName: placement.systemImage)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(Color.primary.opacity(0.05))
+                            )
                     }
                     .buttonStyle(.plain)
                     .help(placement.title)
@@ -264,73 +237,70 @@ struct QuickActionsPopover: View {
         }
     }
 
-    private var utilityActionsSection: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Button {
-                    appState.toggleScreenBlocking()
-                } label: {
-                    Label(
-                        appState.isScreenBlockingActive ? "Unblock" : "Block Screen",
-                        systemImage: appState.isScreenBlockingActive ? "eye.fill" : "eye.slash.fill"
-                    )
-                    .font(.caption.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+    private var footerActionsRow: some View {
+        HStack(spacing: 5) {
+            Button {
+                appState.toggleScreenBlocking()
+            } label: {
+                Image(systemName: appState.isScreenBlockingActive ? "eye.fill" : "eye.slash")
+                    .font(.system(size: 11))
+                    .frame(width: 26, height: 24)
                     .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(appState.isScreenBlockingActive ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(appState.isScreenBlockingActive ? Color.orange.opacity(0.20) : Color.primary.opacity(0.05))
                     )
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appState.captureCurrentScreenIntoDraft()
-                    openEditor()
-                } label: {
-                    Label("Capture", systemImage: "camera.viewfinder")
-                        .font(.caption.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appState.rotateActiveLayoutAndApply()
-                    dismiss()
-                } label: {
-                    Label("Rotate", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.caption.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Rotate apps clockwise across zones in the active layout and apply")
             }
+            .buttonStyle(.plain)
+            .help(appState.isScreenBlockingActive ? "Unblock Screen" : "Block Screen")
+
+            Button {
+                appState.captureCurrentScreenIntoDraft()
+                openEditor()
+            } label: {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 11))
+                    .frame(width: 26, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Capture current screen into draft")
+
+            Button {
+                appState.rotateActiveLayoutAndApply()
+                dismiss()
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11))
+                    .frame(width: 26, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Rotate apps clockwise across zones and apply")
 
             Button {
                 openEditor()
             } label: {
-                HStack {
-                    Label("Open Layout Editor", systemImage: "slider.horizontal.below.rectangle")
+                HStack(spacing: 4) {
+                    Image(systemName: "slider.horizontal.below.rectangle")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Editor")
                         .font(.caption.weight(.semibold))
                     Spacer()
                     Text("⌥⌘D")
-                        .font(.caption2.monospaced())
+                        .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .frame(maxWidth: .infinity)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(Color.accentColor.opacity(0.14))
                 )
             }
@@ -394,7 +364,10 @@ enum QuickPlacement: String, CaseIterable, Identifiable, Sendable {
         case .rightHalf: return "rectangle.righthalf.filled"
         case .topHalf: return "rectangle.topthird.inset.filled"
         case .bottomHalf: return "rectangle.bottomthird.inset.filled"
-        case .topLeft, .topRight, .bottomLeft, .bottomRight: return "rectangle.split.2x2"
+        case .topLeft: return "rectangle.inset.topleft.filled"
+        case .topRight: return "rectangle.inset.topright.filled"
+        case .bottomLeft: return "rectangle.inset.bottomleft.filled"
+        case .bottomRight: return "rectangle.inset.bottomright.filled"
         case .centered: return "rectangle.center.inset.filled"
         }
     }

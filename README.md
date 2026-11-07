@@ -22,6 +22,9 @@
    - **Preflight…**: Opens a no-side-effect preview showing matched windows, missing apps, disconnected-display fallback selection, and per-zone window pickers for multi-window apps.
 6. **First-Class System Config (`~/.config/tidy/`)**
    - Every layout, setup screen mapping, and preference lives in deterministic, git-diffable JSON files under `~/.config/tidy/` with automatic `last-known-good` backups.
+7. **Wireless AirPlay TV / Apple TV / Sidecar Support + `tidy-mcp` Agentic TV Projection**
+   - Automatically detects wireless AirPlay Extended Displays (`Apple TV`, AirPlay 2 Smart TVs, Mac-to-Mac AirPlay, and Sidecar iPads), tolerates ephemeral Wi-Fi session UUIDs and dynamic stream-resolution changes (`1080p` ↔ `720p` ↔ `4K`), and includes a `+180ms` wireless framebuffer settle pass.
+   - Exposes an 8-tool local Model Context Protocol server (`scripts/tidy-mcp` + `TidyMCPDispatcher`) including **`tidy_project_to_airplay_tv`** (`tidy://mcp/airplay`), letting Cursor or Claude Code beam live browser previews, iOS Simulator, dashboards, or logs straight onto a TV over AirPlay while keeping your Mac coding screen untouched.
 
 ---
 

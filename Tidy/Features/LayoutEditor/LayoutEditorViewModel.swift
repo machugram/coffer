@@ -192,6 +192,9 @@ final class LayoutEditorViewModel {
     }
 
     func updateTargetDisplayForActiveProfile(_ display: DisplayReference) {
+        guard draft.resolvedTargetDisplay(for: activeSetupProfile) != display else {
+            return
+        }
         draft.setTargetDisplay(display, for: activeSetupProfile)
         draft.updatedAt = Date()
     }
@@ -257,6 +260,20 @@ final class LayoutEditorViewModel {
     func selectZone(id: String) {
         guard draft.zones.contains(where: { $0.id == id }) else { return }
         selectedZoneID = id
+    }
+
+    /// Cycles zone selection forward (`reverse == false`) or backward (`reverse == true`) in zone order.
+    func selectNextZone(reverse: Bool = false) {
+        let ordered = draft.zones.sorted { $0.order < $1.order }
+        guard !ordered.isEmpty else { return }
+        guard let currentID = selectedZone?.id,
+              let currentIndex = ordered.firstIndex(where: { $0.id == currentID }) else {
+            selectedZoneID = ordered.first?.id
+            return
+        }
+        let step = reverse ? -1 : 1
+        let nextIndex = (currentIndex + step + ordered.count) % ordered.count
+        selectedZoneID = ordered[nextIndex].id
     }
 
     func updateSelectedZoneLabel(_ label: String) {

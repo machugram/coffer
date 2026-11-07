@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Focused Accessibility permission status + onboarding banner.
-/// Explains why Accessibility access is required before opening System Settings, and refreshes automatically once granted.
+/// Compact single-line Accessibility permission bar.
 struct AccessibilityPermissionBannerView: View {
     let isTrusted: Bool
     let onPromptPermission: () -> Void
@@ -13,48 +12,46 @@ struct AccessibilityPermissionBannerView: View {
         if isTrusted {
             EmptyView()
         } else {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "hand.raised.fill")
+                    .font(.caption)
                     .foregroundStyle(.orange)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Accessibility access needed to move, resize, or capture windows")
-                        .font(.caption.weight(.semibold))
-                    Text("If you already toggled Tidy on before a rebuild, click 'Reset & Re-Add' so macOS registers the updated app binary.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Accessibility permission required to place windows.")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
 
                 Spacer()
 
-                Button("Grant Access…") {
+                Button("Grant…") {
                     onPromptPermission()
                 }
-                .controlSize(.small)
+                .controlSize(.mini)
                 .buttonStyle(.borderedProminent)
 
-                Button("Reset & Re-Add") {
+                Button("Reset TCC") {
                     onResetAndPrompt()
                 }
-                .controlSize(.small)
-                .help("Clears stale macOS Accessibility entry for app.tidy.macos and prompts for the current build")
+                .controlSize(.mini)
+                .help("Clears stale macOS Accessibility entry after a local rebuild and re-prompts")
 
-                Button("System Settings") {
+                Button("Settings") {
                     onOpenSettings()
                 }
-                .controlSize(.small)
+                .controlSize(.mini)
 
                 Button {
                     onRefreshStatus()
                 } label: {
                     Image(systemName: "arrow.clockwise")
+                        .font(.caption2)
                 }
-                .controlSize(.small)
-                .help("Check Accessibility permission status again")
+                .buttonStyle(.plain)
+                .help("Refresh permission status")
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.orange.opacity(0.10))
+            .padding(.vertical, 5)
+            .background(Color.orange.opacity(0.12))
         }
     }
 }

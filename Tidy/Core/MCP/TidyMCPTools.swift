@@ -9,6 +9,7 @@ enum TidyMCPTool: String, CaseIterable, Identifiable, Sendable {
     case inspectDesktopTopology = "tidy_inspect_desktop_topology"
     case stageTaskWorkspace = "tidy_stage_task_workspace"
     case tetherCompanionWindow = "tidy_tether_companion_window"
+    case projectToAirPlayTV = "tidy_project_to_airplay_tv"
     case diagnoseLayoutFit = "tidy_diagnose_layout_fit"
     case startFocusSession = "tidy_focus_session"
     case snapshotAndCodify = "tidy_snapshot_and_codify"
@@ -19,11 +20,13 @@ enum TidyMCPTool: String, CaseIterable, Identifiable, Sendable {
     var summary: String {
         switch self {
         case .inspectDesktopTopology:
-            return "Returns the live multi-monitor physical map (left-to-right order, UUIDs, resolutions, Regular/Work profile) plus every open or minimized app window and which screen it occupies."
+            return "Returns the live multi-monitor physical map (left-to-right order, UUIDs, resolutions, AirPlay/wireless flags, Regular/Work profile) plus every open or minimized app window and which screen it occupies."
         case .stageTaskWorkspace:
             return "Stages a task-specific multi-app workspace (e.g. 'ios-debug', 'web-dev', 'code-review') on a target screen without requiring the LLM to compute coordinates; unminimizes Dock windows and returns a checkpoint token."
         case .tetherCompanionWindow:
             return "Docks a companion app (Simulator, Safari, Terminal) beside the user's active anchor app (e.g. Cursor) on the same monitor at a chosen split ratio (e.g. 65% / 35%)."
+        case .projectToAirPlayTV:
+            return "Stages 1–4 apps (dashboards, browser previews, Simulator, logs, or slides) directly onto an AirPlay TV, Apple TV, or wireless Sidecar display in a gapless layout while leaving your primary Mac coding screen untouched."
         case .diagnoseLayoutFit:
             return "Checks assigned apps against the target monitor's pixel dimensions, detecting min-width clamping (e.g. OrbStack 600px vs 480px zone) and returning auto-reflowed gapless splits."
         case .startFocusSession:
@@ -31,7 +34,7 @@ enum TidyMCPTool: String, CaseIterable, Identifiable, Sendable {
         case .snapshotAndCodify:
             return "Captures the live window arrangement on a monitor, snaps frames into a validated gapless partition, binds it to Regular or Work setup by hardware UUID, and writes ~/.config/tidy/layouts/<id>.json."
         case .restoreCheckpoint:
-            return "Restores the exact pre-task window frames across monitors after an agent finishes a debugging, browser-use, or demo task."
+            return "Restores the exact pre-task window frames across monitors after an agent finishes a debugging, browser-use, AirPlay TV projection, or demo task."
         }
     }
 }
@@ -46,6 +49,7 @@ struct DesktopTopologyReport: Codable, Equatable, Sendable {
         var pixelHeight: Int
         var originX: Int
         var originY: Int
+        var isAirPlayOrWireless: Bool = false
         var visibleApps: [String]
     }
 
@@ -103,6 +107,7 @@ final class TidyMCPDispatcher {
                 pixelHeight: display.reference.pixelHeight,
                 originX: Int(display.fullFrame.minX),
                 originY: Int(display.fullFrame.minY),
+                isAirPlayOrWireless: display.reference.isAirPlayOrWireless,
                 visibleApps: uniqueApps
             )
         }
@@ -230,6 +235,61 @@ final class TidyMCPDispatcher {
         )
 
         return appState.applyLayoutImmediately(stagedLayout)
+    }
+
+    // MARK: - 3b. tidy_project_to_airplay_tv
+
+    /// Resolves a connected AirPlay / Apple TV / wireless display (or a screen matching `preferredDisplayName`),
+    /// stages 1–4 apps onto that TV in a validated gapless layout (unminimizing from the Dock if needed),
+    /// and leaves the primary Mac coding screen untouched with a single-call Undo checkpoint.
+    @discardableResult
+    func projectToAirPlayTV(
+        apps: [AssignedApp],
+        taskName: String = "AirPlay TV Workspace",
+        primaryRatio: Double = 0.50,
+        preferredDisplayName: String? = nil
+    ) -> LayoutApplyExecutionReport? {
+        appState.syncConnectedDisplays()
+        let displays = appState.connectedDisplaysList
+        guard let tvDisplay = resolveAirPlayOrExternalDisplay(preferredName: preferredDisplayName, in: displays) else {
+            return nil
+        }
+        return stageTaskWorkspace(
+            taskName: taskName,
+            apps: apps,
+            onScreen: tvDisplay.reference,
+            primaryRatio: primaryRatio
+        )
+    }
+
+    /// Resolves a connected AirPlay/TV display first, or matches by name substring, or falls back to a secondary display.
+    func resolveAirPlayOrExternalDisplay(
+        preferredName: String? = nil,
+        in displays: [ConnectedDisplay]
+    ) -> ConnectedDisplay? {
+        guard !displays.isEmpty else { return nil }
+        if let query = preferredName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !query.isEmpty,
+           query.caseInsensitiveCompare("airplay") != .orderedSame,
+           query.caseInsensitiveCompare("tv") != .orderedSame {
+            if let byName = displays.first(where: {
+                $0.reference.localizedName.localizedCaseInsensitiveContains(query) ||
+                ($0.reference.displayUUID?.localizedCaseInsensitiveContains(query) == true)
+            }) {
+                return byName
+            }
+        }
+        if let wireless = displays.first(where: \.reference.isAirPlayOrWireless) {
+            return wireless
+        }
+        // If multiple screens exist, pick the non-built-in external screen.
+        if let external = displays.first(where: {
+            let lower = $0.reference.localizedName.lowercased()
+            return !lower.contains("built-in") && !lower.contains("macbook")
+        }) {
+            return external
+        }
+        return displays.last
     }
 
     // MARK: - 4. tidy_focus_session
