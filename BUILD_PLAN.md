@@ -1,0 +1,188 @@
+# Cursor Build Plan — Tidy for macOS
+
+Use this document with [PRD.md](PRD.md) and [SPEC.md](SPEC.md) as the implementation brief. Build a lightweight native macOS MVP in small, reviewable steps.
+
+**Product distinction:** canvas-first gapless workspaces power users can see, version (`~/.config/tidy/`), and trust (capture → refine, preflight, undo)—not snap density, ambient automation, or a full tiling-WM lifestyle. Do not build minimize/hide/quit, auto-apply triggers, title regex, or “evict other apps” in MVP.
+
+## Instructions for Cursor
+
+1. Inspect the repository and existing project instructions before changing files. The current workspace may be empty; if so, create a native macOS SwiftUI project in the repository root.
+2. Keep the product native Swift/SwiftUI, using AppKit only where system integration requires it. Target **macOS 14 Sonoma** and later.
+3. Implement the MVP in the sequence below. Keep each step buildable and describe changed files and known limitations at the end of each step.
+4. Do not introduce cloud services, accounts, analytics, AI, minimize/hide/quit actions, ambient layout triggers, or launching assigned apps during layout application. Layouts stay local; applying layouts targets already-running apps. If launch-at-login is included, keep it optional and off by default.
+5. Keep window-control failures explicit and recoverable. Never imply that every third-party app is controllable.
+6. Preserve the non-drag app-assignment flow and keyboard access throughout editor implementation.
+7. Use the PRD acceptance criteria as the completion checklist. Do not treat a visual mock as a finished window manager.
+8. Keep runtime work event-driven and on-demand. Do not add recurring polling, background analytics, cloud sync, or a persistent undo history.
+9. Follow locked matching rules from PRD §8: one app per zone; ambiguous multi-window apps require preflight choice; display identity UUID → name/resolution/scale → ask-and-remember; gapless zone partitions; no title regex.
+10. Treat `~/.config/tidy/` as the source of truth for layouts and preferences. No second hidden store. Support atomic writes, last-known-good backups, and safe reload of external edits.
+
+## Phase 0 — Repository skeleton and MenuBarExtra spike
+
+- Inspect the repository, build setup, and any `AGENTS.md` or local instructions.
+- If empty, create a macOS app target centered on a menu bar presence (macOS 14+).
+- Implement a **compact** quick-action popover from the status item.
+- Spike the layout editor presentation before locking UI code around it:
+  - Prefer a menu-bar-anchored larger panel (~520 × 560 content area).
+  - Verify focus, outside-click dismissal, keyboard, and VoiceOver behavior.
+  - If expand-in-place is unreliable, switch to a detachable utility panel. Do not open a document-style main window.
+  - Do **not** use ~360 × 340 as the editor size budget.
+- Establish a small source layout such as:
+  - `App/` — app lifecycle, menu bar, window scenes.
+  - `Features/LayoutEditor/` — editor views and view models.
+  - `Features/QuickActions/` — placement picker and standard actions.
+  - `Features/Permissions/` — Accessibility status and onboarding.
+  - `Core/Layouts/` — layout models, `~/.config/tidy` persistence, validation, import/export.
+  - `Core/WindowManagement/` — display geometry and Accessibility window adapter.
+- Use a single source of truth for app state; avoid putting window-management logic in SwiftUI view bodies.
+- Keep the working product name configurable; “Tidy” is only a placeholder.
+
+**Done when:** The app builds, launches as a menu bar utility, the compact popover works, and the editor presentation path (anchored or detachable) is chosen with spike notes recorded in the step summary.
+
+## Phase 1 — Layout model and system config file
+
+Implement versioned, human-readable models before building complex editor behavior. Decide JSON vs TOML and single-file vs `layouts/` directory in this phase; document the choice in-repo.
+
+Suggested model responsibilities:
+
+- `SavedLayout`: stable ID, name, target display reference, remembered display fallback, zones, app assignments, optional shortcut, optional soft-focus flag, schema version, timestamps.
+- `LayoutZone`: stable ID, normalized rectangle, label/order.
+- `AppAssignment`: zone ID and app identity (bundle identifier when available; retain a display label for UI). Enforce one assignment per app per layout.
+- `DisplayReference`: stable UUID when available, plus name/resolution/scale fallback fields and optional user-confirmed remapping.
+- `TidyConfig`: preferences, shortcuts, schema version, and layout collection references.
+
+Requirements:
+
+- Persist under `~/.config/tidy/` by default (`config.<ext>`, layouts, `backups/`). If unwritable, fall back to Application Support and expose the active path.
+- Validate unique IDs, nonzero zone sizes, bounds within the unit display rectangle, **non-overlapping zones**, and **full coverage** of the usable unit rectangle (gapless partition within a small epsilon).
+- Reject saving layouts that assign the same app to multiple zones.
+- Atomic writes; retain last-known-good backups; never replace a valid library with an invalid parse.
+- Watch or poll-on-activate the config path for external edits; validate; reload when the in-memory editor is clean; prompt when dirty.
+- Add a schema version and a migration entry point even if the first version needs no migration.
+- Cover model validation, config round-trips, invalid-reload retention of last-known-good, and duplicate-app / overlap / gap rejection with unit tests.
+- Stub standalone export/import types early (same schema) even if UI lands in Phase 6.
+
+**Done when:** Create, rename, duplicate, delete, save, and reload layouts persist via `~/.config/tidy/`; external valid edits reload; invalid edits keep last-known-good; validation tests pass.
+
+## Phase 2 — Canvas-first layout editor
+
+Build the editor interaction and model updates using preview/simulated display data before connecting live window placement.
+
+UI structure:
+
+- Header: layout name, compact display selector, Capture action, unsaved-change indication.
+- Main canvas: scaled display preview with visible zone boundaries and assigned app names (dominant region).
+- Zone tools: add zone, split/adjust selected zone, remove zone, reset. Keep these near the canvas. Split/resize must preserve a gapless partition.
+- Assignment tray: app chips below the canvas, showing their zone assignment; include Add app and unassigned state. Empty tray must explain that running apps appear when available.
+- Footer: Preview and Save layout actions; show shortcut if configured.
+- Saved layout switching should use a compact picker or list that does not permanently narrow the canvas.
+
+Interaction requirements:
+
+- Create, select, resize, split, and remove zones. Store normalized geometry, not pixel coordinates. Editing operations maintain gapless coverage.
+- Drag an app chip to a zone. Also support selecting a zone, then selecting an app chip to assign it. Moving an assignment clears the previous zone.
+- Clearly mark the selected zone, drop target, unassigned app, and unsaved changes.
+- Handle name collisions and confirm destructive deletion.
+- Reflow for the larger editor size, light/dark appearance, keyboard navigation, and VoiceOver labels.
+
+**Done when:** All layout editing and assignment flows work against local preview data, persist correctly, and satisfy PRD criteria 1–3 and 8.
+
+## Phase 3 — Permission, adapter, setup profiles, capture, and first real window move
+
+- Implement a focused Accessibility permission explainer with a button to open the relevant macOS privacy setting.
+- Detect permission status on launch and refresh when the app becomes active again.
+- Isolate system operations behind a small `WindowManaging` adapter/protocol so editor state does not depend on Accessibility API details.
+- Add unit tests against a fake adapter for permission-denied, no-window, and move-failure outcomes.
+- Support **Regular** and **Work** setup profiles so each layout can bind which screen it targets in each setup.
+- Implement **Screen blocking**: allow blocking other displays or blackout-flagged zones with a clean, one-click / `Esc`-dismissible dark shield (focus + screen-sharing privacy without evicting apps).
+- Enumerate eligible windows for running apps and capture enough identity to match assignments safely (bundle ID + window identity; not title matching).
+- Implement **Capture from screen**: read live window geometry on the selected screen via Accessibility and snap it into a gapless editable draft on the canvas.
+- Enumerate windows only when needed for a user-requested action, capture, or preflight. Do not run a periodic polling loop.
+- Resolve display usable bounds and coordinate conversions in one place. Keep normalized model geometry separate from system screen coordinates.
+- **Smoke-test Accessibility early:** wire standard focused-window placements (left/right/top/bottom half, quarters, centered) end-to-end.
+- Apply window position and size changes one window at a time; collect per-window results and continue after an individual failure.
+- Avoid collecting or logging window titles unless needed for an explicitly user-visible disambiguation label in preflight.
+
+**Done when:** Permission states are understandable; Regular/Work screen mappings persist; Capture from screen builds a gapless draft; fake-adapter tests pass; the app moves the focused window with standard placements and reports failures without crashing.
+
+## Phase 4 — Capture and apply saved layouts
+
+- Implement **Capture current arrangement**:
+  - Enumerate eligible windows on the selected display.
+  - Propose a gapless zone partition and app assignments as an editable draft (never silent overwrite).
+  - If no eligible windows exist, explain and leave the user on a blank/starter partition.
+- Resolve the target display with UUID → name/resolution/scale → ask-and-remember. Never silently retarget.
+- Find already-running windows for assigned apps. Do not launch missing apps.
+- Build an apply preflight that maps each intended zone to its candidate window. Show the target display, planned moves, missing apps/windows, and ambiguous assignments.
+- If an app has multiple candidate windows, require an explicit preflight selection or leave that assignment unmoved.
+- Do not change any windows until the user confirms the preflight. Allow cancellation with no side effects.
+- Convert each normalized zone to the selected display's usable screen rectangle.
+- Immediately before moving anything, capture each eligible window's prior position and size as one undo transaction.
+- Apply every eligible move and show a concise summary of successes, missing apps, ambiguous windows, and failures.
+- Optional soft focus: after successful moves, bring matched windows forward without hiding/minimizing/quitting others.
+- Preserve saved layout data on partial failure.
+- Provide Undo for the most recent layout application. Restore captured geometry for windows that remain available and report any that could not be restored.
+- Keep this undo transaction in memory only; do not build a history store for MVP.
+- Confirm there is **no** code path that applies layouts on display connect, sleep wake, or window open.
+
+**Done when:** Capture produces an editable draft; a saved layout has a no-side-effect preflight; apply reports partial failures and offers best-effort undo (PRD criteria 4–6, 10, 13–16).
+
+## Phase 5 — Quick placement and menu bar flow
+
+- Complete standard actions: left/right half, top/bottom half, four quarters, and centered (~60% usable width and height).
+- Provide a compact keyboard-first picker with clear placement previews and shortcut hints.
+- Keep the compact menu bar popover focused on layout picker, saved layouts, standard placements, Capture, and Edit layouts. Edit layouts opens the larger editor surface chosen in Phase 0.
+- Add a configurable shortcut to toggle the editor; propose ⌥⌘D as the default and validate it for conflicts.
+- Add configurable shortcuts, validate shortcut registration, and show conflicts or registration failures.
+- Make the menu bar path usable when a global shortcut cannot be registered.
+- Do **not** implement Minimize window or ambient triggers in MVP.
+
+**Done when:** Standard placements work for the focused eligible window and saved layouts are discoverable from the menu bar (PRD criteria 7, 9, and 17–18).
+
+## Phase 6 — Finish, share, compatibility, and release readiness
+
+- Add a short guided first-run flow that offers blank split or capture-from-screen; lead to one successful apply when apps are available; if the app tray is empty, allow saving zones and skipping apply.
+- Implement export/import of a single layout file (Should): new ID on import; name-collision handling; schema version check; writes through system config.
+- Soft-focus toggle in settings or per-layout (Should) if not finished in Phase 4.
+- Add Reveal Config Folder (Should) in Settings/Help.
+- Keep launch-at-login optional and off by default. Avoid background services not required for menu bar actions.
+- Complete empty, loading, permission, no-window, missing-app, ambiguous-match, display-disconnected, shortcut-conflict, unsaved-change, empty-tray, capture-empty, config-invalid, import-invalid, and partial-success states.
+- Verify the create → capture → save → quit/reopen → apply → undo loop on macOS 14+.
+- Verify a single display and a multi-display arrangement, including a display disconnect/reconnect and remembered fallback.
+- Verify both drag and non-drag assignment, keyboard access, larger editor size, gapless editing, and light/dark appearance.
+- Confirm app identity and display matching behavior in the UI where the app needs user choice.
+- Document signing/notarization requirements and known limitations before packaging.
+- Ensure `WindowManaging` fake-adapter tests and layout validation tests remain green.
+
+**Done when:** The PRD MVP acceptance criteria are satisfied or explicitly marked with a concrete blocker and mitigation.
+
+## Architecture guidance
+
+- **UI:** SwiftUI for compact popover and larger editor (anchored or detachable per Phase 0). Keep editor state in observable view models; avoid a document-style main editor window and avoid Settings-table layout editing.
+- **System integration:** AppKit/Accessibility behind a `WindowManaging` abstraction with a fake test double. Keep the view model testable without moving real windows.
+- **Geometry:** Use normalized rectangles in saved data; convert to display coordinates only at application time. Centralize display coordinate and usable-area calculations. Reject overlapping or gapped zones. Provide helpers that keep splits gapless.
+- **Capture:** Pure function from enumerated window frames → proposed `SavedLayout` draft; unit-test with fixtures; always user-editable afterward.
+- **Persistence:** Versioned human-readable models under `~/.config/tidy/` as source of truth (Application Support fallback only if needed). Atomic writes + last-known-good backups. Keep persistence behind a repository type. Reuse the same schema for standalone export files.
+- **Errors and preflight:** Return typed per-window outcomes (moved, app not running, no eligible window, ambiguous match, permission missing, position rejected, size rejected, display unavailable). Use the same plan object to render preflight and execute only after confirmation.
+- **Matching:** One app → one zone; multi-window apps are ambiguous until the user selects a candidate in preflight; no title regex.
+- **Undo:** Capture prior geometry immediately before confirmed application and store a single local in-memory undo transaction. Invalidate or partially disable undo if windows close or become inaccessible; never claim guaranteed restoration.
+- **Idle behavior:** Do not poll windows on a timer. Enumerate on user action and subscribe only to system events needed to keep display choices current—never to auto-apply.
+- **Concurrency:** Keep UI updates on the main actor. If system calls or enumeration are moved off-main, isolate results and return them safely to UI state.
+
+## Definition of done
+
+- The app builds for macOS 14+.
+- The canvas-first editor creates and persists a gapless custom layout on a usable larger surface.
+- Layouts and preferences round-trip through `~/.config/tidy/`; invalid external edits keep last-known-good.
+- Capture current arrangement produces an editable draft that can be saved.
+- App-to-zone assignment works with drag and with click/select; one app per layout.
+- A saved layout applies to supported open windows on the chosen display.
+- A preflight shows planned moves and problems before changing windows; cancel has no side effects; ambiguous matches require a choice.
+- Window discovery happens on demand; no recurring idle polling or ambient apply triggers are present.
+- The latest layout application can be undone for windows whose prior geometry is available.
+- Standard halves, quarters, and centered (~60%) operate on the focused window.
+- The compact menu bar popover exposes saved layouts and primary quick actions; Edit layouts opens the larger editor; the configured shortcut toggles it.
+- Permission, missing app/window, multi-display, empty-tray, capture-empty, and partial-failure states have useful user-facing recovery.
+- No cloud, analytics, minimize/evict actions, auto-launch, or ambient layout triggers are present in the MVP.
+- Layout validation tests and `WindowManaging` fake-adapter tests pass.
+- Any incomplete PRD criterion is identified, with the implementation impact described.

@@ -1,0 +1,53 @@
+name: Tidy
+options:
+  bundleIdPrefix: app.tidy
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+targets:
+  Tidy:
+    type: application
+    platform: macOS
+    sources:
+      - path: Tidy
+    settings:
+      base:
+        PRODUCT_NAME: Tidy
+        PRODUCT_BUNDLE_IDENTIFIER: app.tidy.macos
+        INFOPLIST_FILE: Tidy/App/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        CODE_SIGN_ENTITLEMENTS: Tidy/App/Tidy.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_ALLOWED: true
+        CODE_SIGNING_REQUIRED: false
+        ENABLE_HARDENED_RUNTIME: false
+        COMBINE_HIDPI_IMAGES: true
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    scheme:
+      testTargets:
+        - TidyTests
+
+  TidyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: TidyTests
+    dependencies:
+      - target: Tidy
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_ALLOWED: true
+        CODE_SIGNING_REQUIRED: false

@@ -1,0 +1,346 @@
+import AppKit
+import Foundation
+import Observation
+
+/// Observable state for the canvas-first layout editor:
+/// - Regular vs Work setup profile screen routing
+/// - Screen blocking (per-zone shield + secondary-display shield)
+/// - Capture from screen drafts
+/// - Gapless zone tools and drag/click app assignments
+@MainActor
+@Observable
+final class LayoutEditorViewModel {
+    private(set) var draft: SavedLayout
+    private var savedBaseline: SavedLayout
+
+    var activeSetupProfile: SetupProfile = .regular
+    var selectedZoneID: String?
+    var dropTargetZoneID: String?
+    var availableDisplays: [DisplayReference]
+    var trayApps: [AssignedApp]
+    var statusBanner: String?
+    var errorBanner: String?
+    var isShowingDeleteConfirmation = false
+    var isShowingPreviewSheet = false
+    var pendingLayoutSwitchID: String?
+
+    var hasUnsavedChanges: Bool {
+        draft != savedBaseline
+    }
+
+    var currentSetupDisplay: DisplayReference {
+        draft.resolvedTargetDisplay(for: activeSetupProfile)
+    }
+
+    var selectedZone: LayoutZone? {
+        if let selectedZoneID,
+           let match = draft.zones.first(where: { $0.id == selectedZoneID }) {
+            return match
+        }
+        return draft.zones.first
+    }
+
+    var adjustableEdgesForSelectedZone: [ZoneEdge] {
+        guard let zoneID = selectedZone?.id else { return [] }
+        return ZonePartitionEngine.adjustableEdges(for: zoneID, in: draft)
+    }
+
+    static let defaultDisplays: [DisplayReference] = [
+        .builtInPreview,
+        DisplayReference(
+            displayUUID: "preview-studio-display",
+            localizedName: "Studio Display (5K)",
+            pixelWidth: 5120,
+            pixelHeight: 2880,
+            scaleFactor: 2.0
+        ),
+        DisplayReference(
+            displayUUID: "preview-ultrawide",
+            localizedName: "Ultrawide 34\"",
+            pixelWidth: 3440,
+            pixelHeight: 1440,
+            scaleFactor: 1.0
+        ),
+    ]
+
+    static let previewApps: [AssignedApp] = [
+        AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+        AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor"),
+        AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal"),
+        AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"),
+        AssignedApp(bundleIdentifier: "com.apple.mail", displayName: "Mail"),
+    ]
+
+    init(
+        initialLayout: SavedLayout = .starterThreeZone(),
+        displays: [DisplayReference] = LayoutEditorViewModel.defaultDisplays,
+        initialTrayApps: [AssignedApp]? = nil
+    ) {
+        self.draft = initialLayout
+        self.savedBaseline = initialLayout
+        self.selectedZoneID = initialLayout.zones.first?.id
+        self.availableDisplays = displays
+        let discovered = initialTrayApps ?? Self.discoverOnDemandApps()
+        self.trayApps = Self.mergeTrayApps(discovered, withAssignmentsIn: initialLayout)
+        ensureDisplayChoicesIncludeLayout(initialLayout)
+    }
+
+    // MARK: - Loading / Switching layouts
+
+    func loadLayout(_ layout: SavedLayout) {
+        draft = layout
+        savedBaseline = layout
+        selectedZoneID = layout.zones.first?.id
+        ensureDisplayChoicesIncludeLayout(layout)
+        trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: layout)
+        errorBanner = nil
+        statusBanner = nil
+        pendingLayoutSwitchID = nil
+    }
+
+    func loadCapturedDraft(_ captured: SavedLayout) {
+        draft = captured
+        selectedZoneID = captured.zones.first?.id
+        ensureDisplayChoicesIncludeLayout(captured)
+        trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: captured)
+        errorBanner = nil
+        statusBanner = "Captured \(captured.assignments.count) window(s) into an editable draft — review and Save."
+    }
+
+    func updateAvailableDisplays(_ connected: [DisplayReference]) {
+        var merged: [DisplayReference] = []
+        var seen = Set<DisplayReference>()
+        for d in connected + Self.defaultDisplays {
+            if seen.insert(d).inserted {
+                merged.append(d)
+            }
+        }
+        availableDisplays = merged
+        ensureDisplayChoicesIncludeLayout(draft)
+    }
+
+    private func ensureDisplayChoicesIncludeLayout(_ layout: SavedLayout) {
+        for display in [
+            layout.targetDisplay,
+            layout.resolvedTargetDisplay(for: .regular),
+            layout.resolvedTargetDisplay(for: .work),
+        ] where !availableDisplays.contains(display) {
+            availableDisplays.append(display)
+        }
+    }
+
+    func markSaved(_ saved: SavedLayout) {
+        draft = saved
+        savedBaseline = saved
+        errorBanner = nil
+        statusBanner = "Saved '\(saved.name)' to ~/.config/tidy"
+    }
+
+    func revertUnsavedChanges() {
+        draft = savedBaseline
+        selectedZoneID = draft.zones.first?.id
+        errorBanner = nil
+        statusBanner = "Reverted unsaved changes"
+    }
+
+    // MARK: - Header & Setup Profile edits
+
+    func updateLayoutName(_ name: String) {
+        draft.name = name
+        draft.updatedAt = Date()
+    }
+
+    func updateTargetDisplayForActiveProfile(_ display: DisplayReference) {
+        draft.setTargetDisplay(display, for: activeSetupProfile)
+        draft.updatedAt = Date()
+    }
+
+    func updateTargetDisplay(_ display: DisplayReference) {
+        updateTargetDisplayForActiveProfile(display)
+    }
+
+    func updateShortcutChord(_ chord: String) {
+        let trimmed = chord.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.shortcut = trimmed.isEmpty ? nil : KeyboardShortcutBinding(chord: trimmed)
+        draft.updatedAt = Date()
+    }
+
+    // MARK: - Screen Blocking edits
+
+    func toggleSelectedZoneScreenBlocked() {
+        guard let id = selectedZone?.id,
+              let idx = draft.zones.firstIndex(where: { $0.id == id }) else { return }
+        draft.zones[idx].isScreenBlocked.toggle()
+        draft.updatedAt = Date()
+    }
+
+    func setBlockOtherDisplays(_ enabled: Bool) {
+        var settings = draft.effectiveScreenBlocking
+        settings.blockOtherDisplays = enabled
+        draft.screenBlocking = settings
+        draft.updatedAt = Date()
+    }
+
+    // MARK: - Zone selection & editing
+
+    func selectZone(id: String) {
+        guard draft.zones.contains(where: { $0.id == id }) else { return }
+        selectedZoneID = id
+    }
+
+    func updateSelectedZoneLabel(_ label: String) {
+        guard let id = selectedZone?.id,
+              let idx = draft.zones.firstIndex(where: { $0.id == id }) else { return }
+        draft.zones[idx].label = label
+        draft.updatedAt = Date()
+    }
+
+    func addZone() {
+        if let createdID = ZonePartitionEngine.addZone(in: &draft, preferredZoneID: selectedZone?.id) {
+            selectedZoneID = createdID
+            draft.updatedAt = Date()
+            errorBanner = nil
+        } else {
+            errorBanner = "Selected zone is already at minimum size and cannot be split further."
+        }
+    }
+
+    func splitSelectedZone(axis: SplitAxis) {
+        guard let zoneID = selectedZone?.id else { return }
+        if let createdID = ZonePartitionEngine.splitZone(in: &draft, zoneID: zoneID, axis: axis) {
+            selectedZoneID = createdID
+            draft.updatedAt = Date()
+            errorBanner = nil
+        } else {
+            errorBanner = "Zone is too small to split along that axis."
+        }
+    }
+
+    func nudgeSelectedZoneEdge(_ edge: ZoneEdge, delta: Double) {
+        guard let zoneID = selectedZone?.id else { return }
+        if ZonePartitionEngine.nudgeEdge(in: &draft, zoneID: zoneID, edge: edge, delta: delta) {
+            draft.updatedAt = Date()
+            errorBanner = nil
+        } else {
+            errorBanner = "Cannot move \(edge.title.lowercased()) any further without shrinking a zone below minimum size."
+        }
+    }
+
+    func removeSelectedZone() {
+        guard let zoneID = selectedZone?.id else { return }
+        if ZonePartitionEngine.removeZone(in: &draft, zoneID: zoneID) {
+            selectedZoneID = draft.zones.first?.id
+            draft.updatedAt = Date()
+            errorBanner = nil
+        } else {
+            errorBanner = "Cannot remove the only remaining zone."
+        }
+    }
+
+    func applyPreset(_ preset: LayoutPreset) {
+        ZonePartitionEngine.applyPreset(preset, to: &draft)
+        selectedZoneID = draft.zones.first?.id
+        draft.updatedAt = Date()
+        errorBanner = nil
+        statusBanner = "Reset canvas to \(preset.title)"
+    }
+
+    // MARK: - App assignments (drag & non-drag)
+
+    func assignAppToSelectedZone(_ app: AssignedApp) {
+        guard let zoneID = selectedZone?.id else { return }
+        assignApp(app, toZone: zoneID)
+    }
+
+    func assignApp(_ app: AssignedApp, toZone zoneID: String) {
+        ZonePartitionEngine.assignApp(app, toZone: zoneID, in: &draft)
+        selectedZoneID = zoneID
+        trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: draft)
+        draft.updatedAt = Date()
+        errorBanner = nil
+    }
+
+    func handleDroppedBundleIdentifier(_ bundleIdentifier: String, onZone zoneID: String) -> Bool {
+        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let app = trayApps.first(where: { $0.bundleIdentifier.caseInsensitiveCompare(trimmed) == .orderedSame })
+            ?? AssignedApp(bundleIdentifier: trimmed, displayName: trimmed)
+        assignApp(app, toZone: zoneID)
+        return true
+    }
+
+    func clearAssignmentInSelectedZone() {
+        guard let zoneID = selectedZone?.id else { return }
+        ZonePartitionEngine.clearAssignment(inZone: zoneID, in: &draft)
+        draft.updatedAt = Date()
+    }
+
+    func unassignApp(bundleIdentifier: String) {
+        ZonePartitionEngine.unassignApp(bundleIdentifier: bundleIdentifier, in: &draft)
+        draft.updatedAt = Date()
+    }
+
+    func assignedApp(forZone zoneID: String) -> AssignedApp? {
+        ZonePartitionEngine.assignedApp(forZone: zoneID, in: draft)
+    }
+
+    func assignedZone(forApp bundleIdentifier: String) -> LayoutZone? {
+        ZonePartitionEngine.assignedZone(forApp: bundleIdentifier, in: draft)
+    }
+
+    func refreshRunningAppsIntoTray() {
+        let running = Self.discoverOnDemandApps()
+        trayApps = Self.mergeTrayApps(running + trayApps, withAssignmentsIn: draft)
+    }
+
+    func addCustomAppToTray(displayName: String, bundleIdentifier: String) {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundle = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !bundle.isEmpty else { return }
+        let app = AssignedApp(bundleIdentifier: bundle, displayName: name)
+        if !trayApps.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(bundle) == .orderedSame }) {
+            trayApps.append(app)
+        }
+        if let zoneID = selectedZone?.id {
+            assignApp(app, toZone: zoneID)
+        }
+    }
+
+    func clearTrayForEmptyStateTesting() {
+        trayApps = []
+    }
+
+    // MARK: - On-demand app discovery (no timer polling)
+
+    static func discoverOnDemandApps() -> [AssignedApp] {
+        let running = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app -> AssignedApp? in
+                guard let bundleID = app.bundleIdentifier,
+                      let name = app.localizedName,
+                      bundleID != Bundle.main.bundleIdentifier else {
+                    return nil
+                }
+                return AssignedApp(bundleIdentifier: bundleID, displayName: name)
+            }
+
+        if running.isEmpty {
+            return previewApps
+        }
+        return mergeTrayApps(running + previewApps, withAssignmentsIn: nil)
+    }
+
+    private static func mergeTrayApps(_ apps: [AssignedApp], withAssignmentsIn layout: SavedLayout?) -> [AssignedApp] {
+        var seen = Set<String>()
+        var result: [AssignedApp] = []
+        let combined = apps + (layout?.assignments.map(\.app) ?? [])
+        for app in combined {
+            let key = app.bundleIdentifier.lowercased()
+            if seen.insert(key).inserted {
+                result.append(app)
+            }
+        }
+        return result
+    }
+}

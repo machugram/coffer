@@ -1,0 +1,201 @@
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import Tidy
+
+@MainActor
+final class FakeWindowManager: WindowManaging {
+    var trusted = true
+    var displays: [ConnectedDisplay] = [
+        ConnectedDisplay(
+            reference: .builtInPreview,
+            usableFrame: CGRect(x: 0, y: 25, width: 1512, height: 957),
+            fullFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        ),
+        ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "work-ultrawide",
+                localizedName: "Ultrawide 34\"",
+                pixelWidth: 3440,
+                pixelHeight: 1440,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: 1512, y: 0, width: 3440, height: 1415),
+            fullFrame: CGRect(x: 1512, y: 0, width: 3440, height: 1440),
+            appKitFrame: CGRect(x: 1512, y: 0, width: 3440, height: 1440)
+        ),
+    ]
+    var windows: [DiscoveredWindow] = []
+    var focusedWindow: DiscoveredWindow?
+    var simulatedRejection: WindowMoveOutcome?
+    private(set) var movedFrames: [String: CGRect] = [:]
+
+    func isAccessibilityTrusted() -> Bool { trusted }
+    func requestAccessibilityPermissionPrompt() {}
+    func openAccessibilitySettings() {}
+    func connectedDisplays() -> [ConnectedDisplay] { displays }
+    func enumerateEligibleWindows() -> [DiscoveredWindow] { trusted ? windows : [] }
+    func focusedEligibleWindow() -> DiscoveredWindow? { trusted ? focusedWindow : nil }
+
+    func setWindowFrame(_ window: DiscoveredWindow, to targetFrame: CGRect) -> WindowMoveOutcome {
+        guard trusted else { return .permissionMissing }
+        if let simulatedRejection {
+            return simulatedRejection
+        }
+        movedFrames[window.id] = targetFrame
+        return .moved(windowID: window.id, appName: window.appDisplayName, targetFrame: targetFrame)
+    }
+
+    func bringApplicationToFront(processIdentifier: pid_t) {}
+}
+
+@MainActor
+final class WindowManagementAndFeaturesTests: XCTestCase {
+    private var tempRoot: URL!
+
+    override func setUpWithError() throws {
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TidyPhase3Tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let tempRoot {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+    }
+
+    func testQuickPlacementHandlesPermissionDeniedNoWindowAndMoveSuccess() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        // 1) Permission denied
+        fake.trusted = false
+        XCTAssertEqual(state.performQuickPlacement(.leftHalf), .permissionMissing)
+
+        // 2) Trusted but no focused window
+        fake.trusted = true
+        fake.focusedWindow = nil
+        XCTAssertEqual(state.performQuickPlacement(.leftHalf), .noEligibleFocusedWindow)
+
+        // 3) Focused window moves to left half of usable frame
+        let safariWindow = DiscoveredWindow(
+            id: "win-1",
+            processIdentifier: 101,
+            bundleIdentifier: "com.apple.Safari",
+            appDisplayName: "Safari",
+            disambiguationLabel: "Window 1",
+            frame: CGRect(x: 100, y: 100, width: 800, height: 600),
+            isFrontmostApp: true
+        )
+        fake.focusedWindow = safariWindow
+        let outcome = state.performQuickPlacement(.leftHalf)
+        XCTAssertEqual(
+            outcome,
+            .moved(
+                windowID: "win-1",
+                appName: "Safari",
+                targetFrame: CGRect(x: 0, y: 25, width: 756, height: 957)
+            )
+        )
+
+        // 4) Position rejected outcome surfaces cleanly without crashing
+        fake.simulatedRejection = .positionRejected(appName: "Safari")
+        XCTAssertEqual(state.performQuickPlacement(.rightHalf), .positionRejected(appName: "Safari"))
+    }
+
+    func testSetupProfilesRouteLayoutToDifferentScreensInRegularVsWork() throws {
+        let regularScreen = DisplayReference.builtInPreview
+        let workScreen = DisplayReference(
+            displayUUID: "work-ultrawide",
+            localizedName: "Ultrawide 34\"",
+            pixelWidth: 3440,
+            pixelHeight: 1440,
+            scaleFactor: 1.0
+        )
+
+        var layout = SavedLayout.starterThreeZone(id: "coding", name: "Coding", display: regularScreen)
+        layout.setTargetDisplay(regularScreen, for: .regular)
+        layout.setTargetDisplay(workScreen, for: .work)
+
+        XCTAssertEqual(layout.resolvedTargetDisplay(for: .regular), regularScreen)
+        XCTAssertEqual(layout.resolvedTargetDisplay(for: .work), workScreen)
+
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        var snapshot = try store.loadOrBootstrap(seedStarterLayouts: false)
+        snapshot = try store.saveLayout(layout, in: snapshot)
+
+        let reloaded = try store.forceReloadFromDisk()
+        let saved = try XCTUnwrap(reloaded.layouts.first)
+        XCTAssertEqual(saved.resolvedTargetDisplay(for: .regular), regularScreen)
+        XCTAssertEqual(saved.resolvedTargetDisplay(for: .work), workScreen)
+    }
+
+    func testCaptureFromScreenProducesValidGaplessLayoutDraft() throws {
+        let fake = FakeWindowManager()
+        let display = fake.displays[0]
+
+        let windows: [DiscoveredWindow] = [
+            DiscoveredWindow(
+                id: "w1",
+                processIdentifier: 201,
+                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
+                appDisplayName: "Cursor",
+                disambiguationLabel: "Window 1",
+                frame: CGRect(x: 0, y: 25, width: 900, height: 950),
+                isFrontmostApp: true
+            ),
+            DiscoveredWindow(
+                id: "w2",
+                processIdentifier: 202,
+                bundleIdentifier: "com.apple.Safari",
+                appDisplayName: "Safari",
+                disambiguationLabel: "Window 1",
+                frame: CGRect(x: 900, y: 25, width: 612, height: 470),
+                isFrontmostApp: false
+            ),
+            DiscoveredWindow(
+                id: "w3",
+                processIdentifier: 203,
+                bundleIdentifier: "com.apple.Terminal",
+                appDisplayName: "Terminal",
+                disambiguationLabel: "Window 1",
+                frame: CGRect(x: 900, y: 500, width: 612, height: 480),
+                isFrontmostApp: false
+            ),
+        ]
+
+        let draft = try XCTUnwrap(
+            ScreenArrangementCapture.captureDraft(
+                from: windows,
+                on: display,
+                profile: .regular,
+                layoutName: "Captured Coding"
+            )
+        )
+
+        XCTAssertEqual(draft.zones.count, 3)
+        XCTAssertEqual(draft.assignments.count, 3)
+        XCTAssertNoThrow(try LayoutValidator.validate(draft))
+    }
+
+    func testScreenBlockPlannerShieldsOtherDisplaysAndBlockedZones() throws {
+        let fake = FakeWindowManager()
+        var layout = SavedLayout.starterTwoColumn(display: fake.displays[0].reference)
+        layout.screenBlocking = ScreenBlockingSettings(blockOtherDisplays: true, shieldOpacity: 0.92)
+        layout.zones[1].isScreenBlocked = true
+
+        let regions = ScreenBlockPlanner.plannedRegions(
+            for: layout,
+            profile: .regular,
+            connectedDisplays: fake.displays
+        )
+
+        // Expect 1 region for the secondary Ultrawide display + 1 region for the blocked right zone on the primary display.
+        XCTAssertEqual(regions.count, 2)
+        XCTAssertTrue(regions.contains(where: { $0.id.hasPrefix("display-") }))
+        XCTAssertTrue(regions.contains(where: { $0.id == "zone-zone-right" }))
+    }
+}
