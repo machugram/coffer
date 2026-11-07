@@ -34,6 +34,19 @@ enum ZoneEdge: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Represents an interactive shared interior divider line on the canvas that the user can drag directly.
+struct CanvasDivider: Equatable, Identifiable, Sendable {
+    var id: String
+    /// `true` for a vertical divider line (moves left/right along X), `false` for a horizontal divider line (moves up/down along Y).
+    var isVertical: Bool
+    /// Normalized position (`0...1`) along the perpendicular axis (`x` for vertical, `y` for horizontal).
+    var position: Double
+    /// Span start (`0...1`) along the parallel axis (`minY` for vertical, `minX` for horizontal).
+    var spanStart: Double
+    /// Span end (`0...1`) along the parallel axis (`maxY` for vertical, `maxX` for horizontal).
+    var spanEnd: Double
+}
+
 enum LayoutPreset: String, CaseIterable, Identifiable, Sendable {
     case twoColumns
     case mainAndStack
@@ -332,6 +345,108 @@ enum ZonePartitionEngine {
                     let newHeight = r.height - actualDelta
                     guard newHeight >= minimumZoneDimension else { return false }
                     r.y += actualDelta
+                    r.height = newHeight
+                }
+            }
+            candidate[idx].rect = r
+        }
+
+        guard (try? LayoutValidator.validateZones(candidate)) != nil else {
+            return false
+        }
+        layout.zones = candidate
+        return true
+    }
+
+    /// Discovers all shared interior vertical and horizontal divider lines in `layout` for direct canvas drag-resizing.
+    static func interiorDividers(in layout: SavedLayout) -> [CanvasDivider] {
+        var dividers: [CanvasDivider] = []
+
+        // Collect unique interior X boundaries (`0.01 .. 0.99`)
+        var verticalXs: [Double] = []
+        var horizontalYs: [Double] = []
+
+        for zone in layout.zones {
+            let rx = zone.rect.maxX
+            if rx > 1e-3, rx < 1.0 - 1e-3, !verticalXs.contains(where: { abs($0 - rx) <= 1e-3 }) {
+                verticalXs.append(rx)
+            }
+            let ry = zone.rect.maxY
+            if ry > 1e-3, ry < 1.0 - 1e-3, !horizontalYs.contains(where: { abs($0 - ry) <= 1e-3 }) {
+                horizontalYs.append(ry)
+            }
+        }
+
+        for (idx, x) in verticalXs.sorted().enumerated() {
+            let touching = layout.zones.filter { abs($0.rect.maxX - x) <= 1e-3 || abs($0.rect.minX - x) <= 1e-3 }
+            let minY = touching.map(\.rect.minY).min() ?? 0
+            let maxY = touching.map(\.rect.maxY).max() ?? 1
+            dividers.append(
+                CanvasDivider(
+                    id: "v-\(idx)-\(Int(round(x * 1000)))",
+                    isVertical: true,
+                    position: x,
+                    spanStart: minY,
+                    spanEnd: maxY
+                )
+            )
+        }
+
+        for (idx, y) in horizontalYs.sorted().enumerated() {
+            let touching = layout.zones.filter { abs($0.rect.maxY - y) <= 1e-3 || abs($0.rect.minY - y) <= 1e-3 }
+            let minX = touching.map(\.rect.minX).min() ?? 0
+            let maxX = touching.map(\.rect.maxX).max() ?? 1
+            dividers.append(
+                CanvasDivider(
+                    id: "h-\(idx)-\(Int(round(y * 1000)))",
+                    isVertical: false,
+                    position: y,
+                    spanStart: minX,
+                    spanEnd: maxX
+                )
+            )
+        }
+
+        return dividers
+    }
+
+    /// Moves an interior boundary line from `currentBoundary` to `newPosition` (snapped to 1% increments),
+    /// preserving a valid gapless partition and minimum zone dimensions.
+    @discardableResult
+    static func setInteriorBoundary(
+        in layout: inout SavedLayout,
+        isVertical: Bool,
+        currentBoundary: Double,
+        newPosition: Double
+    ) -> Bool {
+        let snapped = (newPosition * 100).rounded() / 100
+        let clamped = min(1.0 - minimumZoneDimension, max(minimumZoneDimension, snapped))
+        let delta = clamped - currentBoundary
+        guard abs(delta) >= 0.005 else { return false }
+
+        var candidate = layout.zones
+        for idx in candidate.indices {
+            var r = candidate[idx].rect
+            if isVertical {
+                if abs(r.maxX - currentBoundary) <= 1e-3 {
+                    let newWidth = r.width + delta
+                    guard newWidth >= minimumZoneDimension else { return false }
+                    r.width = newWidth
+                } else if abs(r.minX - currentBoundary) <= 1e-3 {
+                    let newWidth = r.width - delta
+                    guard newWidth >= minimumZoneDimension else { return false }
+                    r.x += delta
+                    r.width = newWidth
+                }
+            } else {
+                if abs(r.maxY - currentBoundary) <= 1e-3 {
+                    let newHeight = r.height + delta
+                    guard newHeight >= minimumZoneDimension else { return false }
+                    r.height = newHeight
+                } else if abs(r.minY - currentBoundary) <= 1e-3 {
+                    let newHeight = r.height - delta
+                    guard newHeight >= minimumZoneDimension else { return false }
+                    r.y += delta
                     r.height = newHeight
                 }
             }

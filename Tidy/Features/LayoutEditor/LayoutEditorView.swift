@@ -366,7 +366,7 @@ struct LayoutEditorView: View {
                         .frame(height: menuBarHeight)
                         .background(Color.primary.opacity(0.07))
 
-                        // Usable display area holding gapless zones
+                        // Usable display area holding gapless zones + interactive divider drag handles
                         ZStack(alignment: .topLeading) {
                             Rectangle()
                                 .fill(Color.primary.opacity(0.03))
@@ -374,8 +374,13 @@ struct LayoutEditorView: View {
                             ForEach(editor.draft.zones) { zone in
                                 zoneCell(for: zone, in: usableSize)
                             }
+
+                            ForEach(editor.interiorDividers) { divider in
+                                dividerHandle(for: divider, in: usableSize)
+                            }
                         }
                         .frame(width: usableSize.width, height: usableSize.height)
+                        .coordinateSpace(name: "usableCanvas")
                     }
                     .frame(width: bezelSize.width, height: bezelSize.height)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -602,6 +607,61 @@ struct LayoutEditorView: View {
         )
         .accessibilityHint("Click to select this zone for splitting, resizing, blocking, or assigning an app.")
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : [.isButton])
+    }
+
+    private func dividerHandle(for divider: CanvasDivider, in canvasSize: CGSize) -> some View {
+        let spanLength: CGFloat = divider.isVertical
+            ? CGFloat(divider.spanEnd - divider.spanStart) * canvasSize.height
+            : CGFloat(divider.spanEnd - divider.spanStart) * canvasSize.width
+
+        let centerX: CGFloat = divider.isVertical
+            ? CGFloat(divider.position) * canvasSize.width
+            : CGFloat((divider.spanStart + divider.spanEnd) * 0.5) * canvasSize.width
+
+        let centerY: CGFloat = divider.isVertical
+            ? CGFloat((divider.spanStart + divider.spanEnd) * 0.5) * canvasSize.height
+            : CGFloat(divider.position) * canvasSize.height
+
+        return ZStack {
+            // Invisible wider hit target for fluid mouse dragging
+            Rectangle()
+                .fill(Color.clear)
+                .frame(
+                    width: divider.isVertical ? 14 : max(24, spanLength - 12),
+                    height: divider.isVertical ? max(24, spanLength - 12) : 14
+                )
+
+            // Visible grip pill in the center of the shared divider
+            Capsule(style: .continuous)
+                .fill(Color.accentColor.opacity(0.75))
+                .frame(
+                    width: divider.isVertical ? 4 : 28,
+                    height: divider.isVertical ? 28 : 4
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.65), lineWidth: 0.5)
+                )
+        }
+        .contentShape(Rectangle())
+        .position(x: centerX, y: centerY)
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .named("usableCanvas"))
+                .onChanged { value in
+                    let normalized: Double
+                    if divider.isVertical {
+                        normalized = Double(value.location.x / max(1, canvasSize.width))
+                    } else {
+                        normalized = Double(value.location.y / max(1, canvasSize.height))
+                    }
+                    editor.dragInteriorDivider(
+                        isVertical: divider.isVertical,
+                        currentBoundary: divider.position,
+                        toNormalizedPosition: normalized
+                    )
+                }
+        )
+        .help(divider.isVertical ? "Drag left or right to resize adjacent zones" : "Drag up or down to resize adjacent zones")
     }
 
     private func zoneFillColor(isSelected: Bool, isDropTarget: Bool, hasApp: Bool, isBlocked: Bool) -> Color {

@@ -70,6 +70,10 @@ final class LayoutEditorViewModel {
         return ZonePartitionEngine.adjustableEdges(for: zoneID, in: draft)
     }
 
+    var interiorDividers: [CanvasDivider] {
+        ZonePartitionEngine.interiorDividers(in: draft)
+    }
+
     static let defaultDisplays: [DisplayReference] = [
         .builtInPreview,
         DisplayReference(
@@ -260,6 +264,18 @@ final class LayoutEditorViewModel {
             errorBanner = nil
         } else {
             errorBanner = "Cannot move \(edge.title.lowercased()) any further without shrinking a zone below minimum size."
+        }
+    }
+
+    func dragInteriorDivider(isVertical: Bool, currentBoundary: Double, toNormalizedPosition newPosition: Double) {
+        if ZonePartitionEngine.setInteriorBoundary(
+            in: &draft,
+            isVertical: isVertical,
+            currentBoundary: currentBoundary,
+            newPosition: newPosition
+        ) {
+            draft.updatedAt = Date()
+            errorBanner = nil
         }
     }
 
