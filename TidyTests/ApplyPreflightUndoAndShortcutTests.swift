@@ -395,4 +395,55 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(fake.movedFrames["cursor-1"], cursorFrame)
         XCTAssertEqual(fake.movedFrames["sim-1"], simFrame)
     }
+
+    func testSpanningWorkspaceAppliesAcrossMultipleMonitorsAndUndoesAllInOneCall() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        let screen1 = fake.displays[0].reference // Built-in Display (0, 25, 1512, 957)
+        let screen2 = fake.displays[1].reference // Ultrawide 34" (1512, 0, 3440, 1415)
+
+        var layout = SavedLayout.starterTwoColumn(id: "rig", name: "Multi-Monitor Rig", display: screen1)
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: "zone-left",
+            in: &layout
+        )
+        layout.secondaryScreenSlices = [
+            DisplayScreenSlice(
+                display: screen2,
+                zones: [
+                    LayoutZone(id: "s2-full", label: "Ultrawide Full", order: 0, rect: .fullScreen),
+                ],
+                assignments: [
+                    AppAssignment(
+                        zoneID: "s2-full",
+                        app: AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian")
+                    ),
+                ]
+            ),
+        ]
+        try state.saveLayout(layout)
+
+        let initialSafari = CGRect(x: 50, y: 50, width: 600, height: 500)
+        let initialObsidian = CGRect(x: 1600, y: 100, width: 800, height: 600)
+
+        fake.windows = [
+            DiscoveredWindow(id: "saf-1", processIdentifier: 10, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: initialSafari, isFrontmostApp: true),
+            DiscoveredWindow(id: "obs-1", processIdentifier: 20, bundleIdentifier: "md.obsidian", appDisplayName: "Obsidian", disambiguationLabel: "Obsidian", frame: initialObsidian, isFrontmostApp: false),
+        ]
+
+        // Apply spans across both monitors in a single call
+        let report = try XCTUnwrap(state.applyLayoutImmediately(layout))
+        XCTAssertEqual(report.movedOutcomes.count, 2)
+        XCTAssertEqual(fake.movedFrames["saf-1"], CGRect(x: 0, y: 25, width: 756, height: 957))
+        XCTAssertEqual(fake.movedFrames["obs-1"], CGRect(x: 1512, y: 0, width: 3440, height: 1415))
+
+        // Single Undo restores both monitors' windows
+        let undoReport = try XCTUnwrap(state.undoLastLayoutApplication())
+        XCTAssertEqual(undoReport.restoredCount, 2)
+        XCTAssertEqual(fake.movedFrames["saf-1"], initialSafari)
+        XCTAssertEqual(fake.movedFrames["obs-1"], initialObsidian)
+    }
 }

@@ -392,6 +392,86 @@ enum LayoutApplyCoordinator {
         )
     }
 
+    /// Executes a multi-monitor spanning apply across all provided per-display layouts (or secondary screen slices),
+    /// combining all moved windows across all monitors into a single atomic 1-click Undo transaction.
+    static func executeSpanningLayouts(
+        _ layouts: [SavedLayout],
+        profile: SetupProfile,
+        defaultSoftFocus: Bool,
+        windowManager: WindowManaging,
+        now: Date = Date()
+    ) -> LayoutApplyExecutionReport {
+        var allMoved: [WindowMoveOutcome] = []
+        var allMissing: [AssignedApp] = []
+        var allAmbiguous: [AssignedApp] = []
+        var allFailed: [WindowMoveOutcome] = []
+        var combinedPriorWindows: [LayoutUndoTransaction.PriorWindowState] = []
+        var displayNames: [String] = []
+
+        // Expand any `secondaryScreenSlices` on each layout into synthetic per-screen layouts.
+        var expandedLayouts: [SavedLayout] = []
+        for layout in layouts {
+            expandedLayouts.append(layout)
+            if let slices = layout.secondaryScreenSlices {
+                for slice in slices {
+                    var sliceLayout = layout
+                    sliceLayout.id = "\(layout.id)-slice-\(slice.display.localizedName)"
+                    sliceLayout.targetDisplay = slice.display
+                    sliceLayout.setupDisplays = SetupDisplayTargets(
+                        regularDisplay: slice.display,
+                        workDisplay: slice.display
+                    )
+                    sliceLayout.zones = slice.zones
+                    sliceLayout.assignments = slice.assignments
+                    sliceLayout.secondaryScreenSlices = nil
+                    expandedLayouts.append(sliceLayout)
+                }
+            }
+        }
+
+        for itemLayout in expandedLayouts {
+            let plan = buildPreflightPlan(
+                for: itemLayout,
+                profile: profile,
+                defaultSoftFocus: defaultSoftFocus,
+                windowManager: windowManager
+            )
+            let report = executeConfirmedPlan(plan, windowManager: windowManager, now: now)
+            allMoved.append(contentsOf: report.movedOutcomes)
+            allMissing.append(contentsOf: report.skippedMissingApps)
+            allAmbiguous.append(contentsOf: report.skippedUnresolvedAmbiguousApps)
+            allFailed.append(contentsOf: report.failedOutcomes)
+            if !displayNames.contains(report.targetDisplayName) {
+                displayNames.append(report.targetDisplayName)
+            }
+            if let undo = report.undoTransaction {
+                for prior in undo.priorWindows where !combinedPriorWindows.contains(where: { $0.window.id == prior.window.id }) {
+                    combinedPriorWindows.append(prior)
+                }
+            }
+        }
+
+        let title = layouts.count == 1 ? (layouts.first?.name ?? "Spanning Workspace") : "\(expandedLayouts.count)-Screen Workspace"
+        let combinedUndo: LayoutUndoTransaction? = allMoved.isEmpty
+            ? nil
+            : LayoutUndoTransaction(
+                layoutID: layouts.first?.id ?? "spanning",
+                layoutName: title,
+                appliedAt: now,
+                priorWindows: combinedPriorWindows
+            )
+
+        return LayoutApplyExecutionReport(
+            layoutName: title,
+            targetDisplayName: displayNames.joined(separator: " + "),
+            movedOutcomes: allMoved,
+            skippedMissingApps: allMissing,
+            skippedUnresolvedAmbiguousApps: allAmbiguous,
+            failedOutcomes: allFailed,
+            undoTransaction: combinedUndo
+        )
+    }
+
     /// Restores captured prior window geometry for the most recent layout application.
     static func executeUndo(
         _ transaction: LayoutUndoTransaction,

@@ -150,6 +150,18 @@ struct QuickActionsPopover: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                if appState.connectedDisplaysList.count > 1 {
+                    Button("Span All Screens") {
+                        appState.applyAllScreensForActiveSetup()
+                        dismiss()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    Text("·")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
                 Button("Picker…") {
                     appState.isShowingQuickPickerSheet = true
                     openEditor()

@@ -184,6 +184,13 @@ struct ScreenBlockingSettings: Codable, Equatable, Hashable, Sendable {
     var shieldOpacity: Double = 0.94
 }
 
+/// Additional per-monitor zone + assignment slice so a single workspace can span 2 or 3 monitors simultaneously.
+struct DisplayScreenSlice: Codable, Equatable, Hashable, Sendable {
+    var display: DisplayReference
+    var zones: [LayoutZone]
+    var assignments: [AppAssignment]
+}
+
 struct KeyboardShortcutBinding: Codable, Equatable, Hashable, Sendable {
     /// Human-readable representation suited to dotfiles (e.g. `opt+cmd+1`).
     var chord: String
@@ -201,6 +208,8 @@ struct SavedLayout: Codable, Equatable, Hashable, Identifiable, Sendable {
     var screenBlocking: ScreenBlockingSettings?
     /// Optional aesthetic breathing gap / padding (`0...16` points) between tiled windows and outer screen edges.
     var windowGapPoints: Double?
+    /// Optional additional monitor slices when a single workspace spans multiple displays at once.
+    var secondaryScreenSlices: [DisplayScreenSlice]?
     var zones: [LayoutZone]
     var assignments: [AppAssignment]
     var shortcut: KeyboardShortcutBinding?

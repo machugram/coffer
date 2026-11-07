@@ -67,6 +67,13 @@ enum LayoutValidator {
 
         try validateZones(layout.zones)
         try validateAssignments(layout.assignments, zones: layout.zones)
+
+        if let slices = layout.secondaryScreenSlices {
+            for slice in slices {
+                try validateZones(slice.zones)
+                try validateAssignments(slice.assignments, zones: slice.zones)
+            }
+        }
     }
 
     static func validateConfig(_ config: TidyConfig) throws {

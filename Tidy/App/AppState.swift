@@ -395,6 +395,22 @@ final class AppState {
             return nil
         }
 
+        // If the layout has `secondaryScreenSlices`, execute across all spanned screens in one atomic transaction.
+        if let slices = targetLayout.secondaryScreenSlices, !slices.isEmpty {
+            let report = LayoutApplyCoordinator.executeSpanningLayouts(
+                [targetLayout],
+                profile: activeSetupProfile,
+                defaultSoftFocus: library.config.preferences.softFocusByDefault,
+                windowManager: windowManager
+            )
+            if let undo = report.undoTransaction {
+                lastUndoTransaction = undo
+            }
+            selectedQuickActionMessage = report.summaryBanner
+            editor.statusBanner = report.summaryBanner
+            return report
+        }
+
         var plan = LayoutApplyCoordinator.buildPreflightPlan(
             for: targetLayout,
             profile: activeSetupProfile,
@@ -418,6 +434,46 @@ final class AppState {
 
         activePreflightPlan = plan
         return confirmAndExecutePreflight()
+    }
+
+    /// Arranges all connected monitors simultaneously by applying the first matching workspace for each connected screen in the active setup profile,
+    /// capturing a single unified Undo transaction across all monitors.
+    @discardableResult
+    func applyAllScreensForActiveSetup() -> LayoutApplyExecutionReport? {
+        refreshPermissionStatus()
+        guard isAccessibilityTrusted else {
+            let msg = WindowMoveOutcome.permissionMissing.summaryText
+            editor.errorBanner = msg
+            selectedQuickActionMessage = msg
+            return nil
+        }
+
+        var chosenLayouts: [SavedLayout] = []
+        var coveredScreenIDs = Set<String>()
+        let connected = windowManager.connectedDisplays()
+
+        for layout in library.layouts where !layout.assignments.isEmpty {
+            if let resolved = DisplayGeometry.resolveDisplay(for: layout, profile: activeSetupProfile, connected: connected),
+               coveredScreenIDs.insert(resolved.id).inserted {
+                chosenLayouts.append(layout)
+            }
+        }
+        if chosenLayouts.isEmpty {
+            chosenLayouts = [editor.draft]
+        }
+
+        let report = LayoutApplyCoordinator.executeSpanningLayouts(
+            chosenLayouts,
+            profile: activeSetupProfile,
+            defaultSoftFocus: library.config.preferences.softFocusByDefault,
+            windowManager: windowManager
+        )
+        if let undo = report.undoTransaction {
+            lastUndoTransaction = undo
+        }
+        selectedQuickActionMessage = report.summaryBanner
+        editor.statusBanner = report.summaryBanner
+        return report
     }
 
     func beginApplyPreflight(for layout: SavedLayout) {
