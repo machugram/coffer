@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// Focused Accessibility permission status + onboarding banner.
-/// Explains why Accessibility access is required before opening System Settings, and refreshes on return.
+/// Explains why Accessibility access is required before opening System Settings, and refreshes automatically once granted.
 struct AccessibilityPermissionBannerView: View {
     let isTrusted: Bool
     let onPromptPermission: () -> Void
+    let onResetAndPrompt: () -> Void
     let onOpenSettings: () -> Void
     let onRefreshStatus: () -> Void
 
@@ -19,7 +20,7 @@ struct AccessibilityPermissionBannerView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Accessibility access needed to move, resize, or capture windows")
                         .font(.caption.weight(.semibold))
-                    Text("Tidy only inspects windows when you run an action. Layout editing and Screen Blocking still work while access is off.")
+                    Text("If you already toggled Tidy on before a rebuild, click 'Reset & Re-Add' so macOS registers the updated app binary.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -31,6 +32,12 @@ struct AccessibilityPermissionBannerView: View {
                 }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
+
+                Button("Reset & Re-Add") {
+                    onResetAndPrompt()
+                }
+                .controlSize(.small)
+                .help("Clears stale macOS Accessibility entry for app.tidy.macos and prompts for the current build")
 
                 Button("System Settings") {
                     onOpenSettings()

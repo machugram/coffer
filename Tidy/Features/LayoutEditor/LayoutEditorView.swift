@@ -21,6 +21,7 @@ struct LayoutEditorView: View {
             AccessibilityPermissionBannerView(
                 isTrusted: appState.isAccessibilityTrusted,
                 onPromptPermission: { appState.promptForAccessibilityPermission() },
+                onResetAndPrompt: { appState.resetAndPromptForAccessibilityPermission() },
                 onOpenSettings: { appState.openAccessibilitySettings() },
                 onRefreshStatus: { appState.refreshPermissionStatus() }
             )

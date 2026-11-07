@@ -117,11 +117,50 @@ final class AppState {
 
     // MARK: - Accessibility permission flow
 
+    private var permissionWatchTimer: Timer?
+
     func refreshPermissionStatus() {
-        isAccessibilityTrusted = windowManager.isAccessibilityTrusted()
+        let trusted = windowManager.isAccessibilityTrusted()
+        isAccessibilityTrusted = trusted
+        if trusted {
+            permissionWatchTimer?.invalidate()
+            permissionWatchTimer = nil
+            if editor.errorBanner == WindowMoveOutcome.permissionMissing.summaryText {
+                editor.errorBanner = nil
+            }
+            if selectedQuickActionMessage == WindowMoveOutcome.permissionMissing.summaryText {
+                selectedQuickActionMessage = "Accessibility access granted — ready to place and capture windows."
+            }
+        } else {
+            startPermissionWatchIfNeeded()
+        }
+    }
+
+    private func startPermissionWatchIfNeeded() {
+        guard permissionWatchTimer == nil else { return }
+        permissionWatchTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.windowManager.isAccessibilityTrusted() {
+                    self.refreshPermissionStatus()
+                    self.editor.refreshRunningAppsIntoTray()
+                }
+            }
+        }
     }
 
     func promptForAccessibilityPermission() {
+        windowManager.requestAccessibilityPermissionPrompt()
+        refreshPermissionStatus()
+    }
+
+    /// Resets any stale TCC entry from an earlier ad-hoc build and re-prompts for the current binary.
+    func resetAndPromptForAccessibilityPermission() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "app.tidy.macos"]
+        try? process.run()
+        process.waitUntilExit()
         windowManager.requestAccessibilityPermissionPrompt()
         refreshPermissionStatus()
     }
