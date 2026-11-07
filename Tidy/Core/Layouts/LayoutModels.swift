@@ -199,6 +199,8 @@ struct SavedLayout: Codable, Equatable, Hashable, Identifiable, Sendable {
     var setupDisplays: SetupDisplayTargets?
     /// Optional screen-blocking preferences for secondary displays / blocked zones.
     var screenBlocking: ScreenBlockingSettings?
+    /// Optional aesthetic breathing gap / padding (`0...16` points) between tiled windows and outer screen edges.
+    var windowGapPoints: Double?
     var zones: [LayoutZone]
     var assignments: [AppAssignment]
     var shortcut: KeyboardShortcutBinding?
@@ -237,6 +239,10 @@ struct SavedLayout: Codable, Equatable, Hashable, Identifiable, Sendable {
 
     var effectiveScreenBlocking: ScreenBlockingSettings {
         screenBlocking ?? ScreenBlockingSettings()
+    }
+
+    var effectiveWindowGapPoints: Double {
+        min(24.0, max(0.0, windowGapPoints ?? 0.0))
     }
 
     var blockedZones: [LayoutZone] {

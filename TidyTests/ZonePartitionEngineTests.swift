@@ -54,4 +54,18 @@ final class ZonePartitionEngineTests: XCTestCase {
         XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-bottom-right", in: layout), safari)
         XCTAssertNoThrow(try LayoutValidator.validate(layout))
     }
+
+    func testWindowGapPointsAppliesUniformOuterMarginsAndInnerGutter() {
+        let usable = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let leftZone = NormalizedRect(x: 0, y: 0, width: 0.5, height: 1.0)
+        let rightZone = NormalizedRect(x: 0.5, y: 0, width: 0.5, height: 1.0)
+
+        let leftRect = DisplayGeometry.screenRect(for: leftZone, in: usable, gapPoints: 10)
+        let rightRect = DisplayGeometry.screenRect(for: rightZone, in: usable, gapPoints: 10)
+
+        // Outer margins are 10pt; inner gutter between leftRect.maxX (495) and rightRect.minX (505) is also 10pt.
+        XCTAssertEqual(leftRect, CGRect(x: 10, y: 10, width: 485, height: 780))
+        XCTAssertEqual(rightRect, CGRect(x: 505, y: 10, width: 485, height: 780))
+        XCTAssertEqual(rightRect.minX - leftRect.maxX, 10)
+    }
 }

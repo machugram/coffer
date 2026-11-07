@@ -76,12 +76,37 @@ enum WindowMoveOutcome: Equatable, Sendable {
 /// Central coordinate conversion and display resolution helpers.
 enum DisplayGeometry {
     /// Converts a normalized zone rectangle (`0...1`) into a concrete screen rectangle inside `usableFrame`.
-    static func screenRect(for normalized: NormalizedRect, in usableFrame: CGRect) -> CGRect {
-        CGRect(
-            x: round(usableFrame.minX + CGFloat(normalized.x) * usableFrame.width),
-            y: round(usableFrame.minY + CGFloat(normalized.y) * usableFrame.height),
-            width: round(CGFloat(normalized.width) * usableFrame.width),
-            height: round(CGFloat(normalized.height) * usableFrame.height)
+    /// When `gapPoints > 0`, applies uniform outer screen margins (`gapPoints`) and inner inter-zone gutters (`gapPoints` total between adjacent windows).
+    static func screenRect(
+        for normalized: NormalizedRect,
+        in usableFrame: CGRect,
+        gapPoints: Double = 0.0
+    ) -> CGRect {
+        let rawX = usableFrame.minX + CGFloat(normalized.x) * usableFrame.width
+        let rawY = usableFrame.minY + CGFloat(normalized.y) * usableFrame.height
+        let rawW = CGFloat(normalized.width) * usableFrame.width
+        let rawH = CGFloat(normalized.height) * usableFrame.height
+
+        let gap = CGFloat(max(0.0, min(24.0, gapPoints)))
+        guard gap > 0.1 else {
+            return CGRect(
+                x: round(rawX),
+                y: round(rawY),
+                width: round(rawW),
+                height: round(rawH)
+            )
+        }
+
+        let leftInset: CGFloat = normalized.minX <= 1e-3 ? gap : (gap * 0.5)
+        let rightInset: CGFloat = normalized.maxX >= 1.0 - 1e-3 ? gap : (gap * 0.5)
+        let topInset: CGFloat = normalized.minY <= 1e-3 ? gap : (gap * 0.5)
+        let bottomInset: CGFloat = normalized.maxY >= 1.0 - 1e-3 ? gap : (gap * 0.5)
+
+        return CGRect(
+            x: round(rawX + leftInset),
+            y: round(rawY + topInset),
+            width: max(120, round(rawW - leftInset - rightInset)),
+            height: max(90, round(rawH - topInset - bottomInset))
         )
     }
 

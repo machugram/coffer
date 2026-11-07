@@ -505,12 +505,13 @@ struct LayoutEditorView: View {
         let isDropTarget = editor.dropTargetZoneID == zone.id
         let assignedApp = editor.assignedApp(forZone: zone.id)
 
+        let visualInset = max(3.5, CGFloat(editor.draft.effectiveWindowGapPoints) * 0.45 + 3.0)
         let rect = CGRect(
             x: zone.rect.x * canvasSize.width,
             y: zone.rect.y * canvasSize.height,
             width: zone.rect.width * canvasSize.width,
             height: zone.rect.height * canvasSize.height
-        ).insetBy(dx: 4, dy: 4)
+        ).insetBy(dx: visualInset, dy: visualInset)
 
         let widthPercent = Int(round(zone.rect.width * 100))
         let heightPercent = Int(round(zone.rect.height * 100))
@@ -558,9 +559,15 @@ struct LayoutEditorView: View {
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Color.white.opacity(0.18)))
                     } else if let assignedApp {
-                        HStack(spacing: 5) {
-                            Image(systemName: "macwindow")
-                                .font(.caption2)
+                        HStack(spacing: 6) {
+                            if let icon = AppIconProvider.shared.icon(forBundleIdentifier: assignedApp.bundleIdentifier) {
+                                Image(nsImage: icon)
+                                    .resizable()
+                                    .frame(width: 15, height: 15)
+                            } else {
+                                Image(systemName: "macwindow")
+                                    .font(.caption2)
+                            }
                             Text(assignedApp.displayName)
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
@@ -777,6 +784,25 @@ struct LayoutEditorView: View {
                 Spacer()
 
                 Menu {
+                    ForEach([0.0, 6.0, 10.0, 14.0], id: \.self) { gap in
+                        Button {
+                            editor.setWindowGapPoints(gap)
+                        } label: {
+                            HStack {
+                                Text(gap == 0 ? "0pt (Edge-to-Edge)" : "\(Int(gap))pt Breathing Gap")
+                                if abs(editor.draft.effectiveWindowGapPoints - gap) < 0.5 {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Gap: \(Int(editor.draft.effectiveWindowGapPoints))pt", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .controlSize(.small)
+                .help("Configure outer screen margins and inter-window breathing padding (0–14pt)")
+
+                Menu {
                     ForEach(LayoutPreset.allCases) { preset in
                         Button(preset.title) {
                             editor.applyPreset(preset)
@@ -903,9 +929,15 @@ struct LayoutEditorView: View {
                 editor.assignAppToSelectedZone(app)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: assignedZone != nil ? "checkmark.circle.fill" : "app")
-                        .font(.caption)
-                        .foregroundStyle(assignedZone != nil ? Color.accentColor : .secondary)
+                    if let icon = AppIconProvider.shared.icon(forBundleIdentifier: app.bundleIdentifier) {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: assignedZone != nil ? "checkmark.circle.fill" : "app")
+                            .font(.caption)
+                            .foregroundStyle(assignedZone != nil ? Color.accentColor : .secondary)
+                    }
 
                     Text(app.displayName)
                         .font(.caption.weight(.medium))

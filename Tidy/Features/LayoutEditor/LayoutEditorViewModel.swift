@@ -222,6 +222,11 @@ final class LayoutEditorViewModel {
         draft.updatedAt = Date()
     }
 
+    func setWindowGapPoints(_ gap: Double) {
+        draft.windowGapPoints = max(0, min(24, gap))
+        draft.updatedAt = Date()
+    }
+
     // MARK: - Zone selection & editing
 
     func selectZone(id: String) {

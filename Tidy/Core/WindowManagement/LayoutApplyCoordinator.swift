@@ -186,7 +186,11 @@ enum LayoutApplyCoordinator {
                 return ZonePreflightItem(zone: zone, status: .unassigned)
             }
 
-            let targetFrame = DisplayGeometry.screenRect(for: zone.rect, in: usableFrame)
+            let targetFrame = DisplayGeometry.screenRect(
+                for: zone.rect,
+                in: usableFrame,
+                gapPoints: layout.effectiveWindowGapPoints
+            )
             let matchingWindows = allWindows.filter {
                 $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
             }
