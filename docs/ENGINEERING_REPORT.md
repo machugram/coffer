@@ -66,6 +66,56 @@ During interactive testing on macOS, two user-visible issues occurred and were d
 
 ---
 
+### Incident C — Soft-Focus `.activateAllWindows` Ordering Unplaced Sibling Windows & Triggering Cross-Space Transitions (`03:59:05` — Fixed on `fix/soft-focus-targeted-window-raise`)
+
+- **Symptom:** Applying layout `"trial"` (`iTerm2` in `Zone 3`, `Terminal` in `Zone 4`, `Notes` in `Right` on `DELL P2419H (1)` Space `8528`) moved the 3 target windows to their exact coordinates (`iTerm2` `wid=138741` → `(-1920, -68, 1248×525)`, `Terminal` `wid=138793` → `(-1920, 457, 1245×519)`, `Notes` `wid=148039` → `(-672, -68, 672×1050)`), but immediately afterward (`03:59:05.475`–`03:59:10.051`) unplaced sibling windows were ordered to the front and `Dock` triggered a Space animation (`Tracking override 'managed_display_set_is_animating' set by com.apple.dock`).
+- **Root Cause (`WindowManaging.swift` & `LayoutApplyCoordinator.swift`):**
+  1. `LayoutApplyCoordinator.executeConfirmedPlan` tracked `movedPIDs: [pid_t]` and called `windowManager.bringApplicationToFront(processIdentifier: pid)`.
+  2. `AccessibilityWindowAdapter.bringApplicationToFront` called `app.activate(options: [.activateAllWindows])`, which issues `SLSSetFrontProcessWithInfo(..., options=0x100 allWindows)` to `WindowServer`.
+  3. Because `iTerm2` (`pid=80643`) had a second window `wid=138742` (`700×525` at `(-1920, -68)`) and `Terminal` (`pid=85867`) had 3 other windows (`wid=137720`, `wid=107659`, `wid=92767` on Space `1`), `.activateAllWindows` ordered **every** window of those processes to the front across displays and Spaces instead of raising only the matched `AXUIElement` window.
+- **Fix Implemented (`fix/soft-focus-targeted-window-raise`):**
+  1. Added `WindowManaging.raiseWindowToFront(_ window: DiscoveredWindow)`.
+  2. In `AccessibilityWindowAdapter.raiseWindowToFront`, Tidy activates the owning app **without** `.activateAllWindows`, resolves the specific `AXUIElement` for `window`, sets `kAXMainAttribute = kCFBooleanTrue`, and performs `kAXRaiseAction` on **only that window**.
+  3. Updated `LayoutApplyCoordinator.executeConfirmedPlan` to track `movedWindows: [DiscoveredWindow]` (with updated post-move `actualFrame` geometry) and invoke `raiseWindowToFront` per moved window in deterministic zone order.
+  4. Verified by `testSoftFocusRaisesOnlyMatchedZoneWindowsWithoutOrderingUnplacedSiblingWindows`.
+
+---
+
+### Incident D — Minimizing `Layout Editor` in an `LSUIElement` Agent Prevents Reopening via `openWindow(id:)` & Enables `AutomaticTermination` (`03:59:12`–`03:59:18` — Documented for Review)
+
+- **Symptom:** At `03:59:12.982`, clicking the yellow Minimize button (`-`) on the `Layout Editor` window (`wid=160536` / `0x27318`, which had also been zoomed to full usable screen `1512×872`) minimized it into the Dock (`Dock: MinimizeManyWindowsWithTitle`, `WindowServer: overall window state is now "hidden"` at `03:59:13.622`). Five seconds later (`03:59:17.990`), clicking Tidy's menu-bar status item to reopen the editor dismissed the popover without unminimizing the window, and AppKit logged:
+  `03:59:18.012 Tidy: (AppKit) [com.apple.AppKit:AutomaticTermination] void _updateToReflectAutomaticTerminationState(void) Setting _kLSApplicationWouldBeTerminatedByTALKey=1`
+- **Root Causes (`QuickActionsPopover.swift`, `TidyApp.swift`):**
+  1. **SwiftUI `openWindow(id: EditorWindow.id)` does not deminiaturize a minimized `NSWindow`:** When the single-instance `Window("Layout Editor", id: "tidy.layoutEditor")` already exists in `NSApp.windows` with `isMiniaturized == true`, `openWindow(id:)` is a no-op. Because `Tidy.app` runs with `LSUIElement = true` (no Dock icon and `.commandsRemoved()`), the minimized editor window is stranded unless the user clicks its miniature window tile on the right side of the Dock.
+  2. **Automatic Termination (`TAL`) enabled when all windows are hidden/minimized:** `TidyAppDelegate` does not call `ProcessInfo.processInfo.disableAutomaticTermination("Menu bar agent")`, so AppKit marks the process as terminable (`_kLSApplicationWouldBeTerminatedByTALKey=1`) once its window is minimized and the `MenuBarExtra` popover closes.
+- **Recommended Fix:**
+  1. In `QuickActionsPopover.openEditor()` (or `AppState.openEditor()`), iterate `NSApp.windows` for `window.identifier?.rawValue == EditorWindow.id || window.title == "Layout Editor"`, and if `window.isMiniaturized`, call `window.deminiaturize(nil)` followed by `window.makeKeyAndOrderFront(nil)`.
+  2. In `TidyAppDelegate.applicationDidFinishLaunching`, call `ProcessInfo.processInfo.disableAutomaticTermination("Tidy menu-bar agent")`.
+
+---
+
+### Incident E — Background `xcodebuild test` Runs Invalidating Live TCC CDHash (`status: -67050`) & Spawning `TEST_HOST` Overlays (`03:52:17`, `04:05:14`, `04:14:46` — Documented for Review)
+
+- **Symptom:** During live testing, `tccd` repeatedly revoked Accessibility permission mid-session (`Failed to match existing code requirement for subject app.tidy.macos and service kTCCServiceAccessibility; status: -67050`, `cdhash H"6eabac8a..."` vs `H"0c6a8eb0..."`), and a second `Tidy.app` instance (`pid=55406`, `pid=57402`) briefly appeared with a `1920×1080` status-bar overlay (`wid=160828`) on `DELL P2419H (1)`.
+- **Root Causes (`project.yml`, `TidyApp.swift`, `AppState.swift`):**
+  1. **Volatile ad-hoc `CODE_SIGN_IDENTITY: "-"` despite valid Apple Development certificates in Keychain:** `security find-identity -v -p codesigning` shows two valid certificates (`Apple Development: Rexford Machu (A2T93R26XH)` and `Apple Development: rmachu@icloud.com (AC393QSR2N)`), but `project.yml` hardcodes `CODE_SIGN_IDENTITY: "-"`. Every `xcodebuild` run overwrites `build/DerivedData/Build/Products/Debug/Tidy.app` with a new Mach-O `cdhash`, invalidating TCC.
+  2. **Un-guarded `TEST_HOST` launch + real `ScreenOverlayPreviewController` in unit tests:** `TidyTests` runs hosted inside `Tidy.app`. When `xcodebuild test` launches `Tidy.app` as `TEST_HOST`, `TidyApp` opens a duplicate `Layout Editor` window (`wid=160829`) and `AppState(configStore: store, windowManager: fake)` defaults to a real `ScreenOverlayPreviewController()`, so `testTidyURLCommandRouterAppliesRotatesSnapsAndUndoes` calling `setActiveSetupProfile(.work)` flashes a real `1920×1080` `NSPanel` on the physical monitor.
+- **Recommended Fix:**
+  1. Sign local builds with the stable `Apple Development` certificate (or run unit tests against an isolated `-derivedDataPath /tmp/tidy-test-derived-data` so live `Tidy.app` binaries are never overwritten mid-session).
+  2. Guard `TidyApp` / `AppState.flashZonePreviewOnPhysicalScreen` when `ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil` (or when `windowManager` is a test double) so unit tests never open live `NSPanel` overlays or steal focus.
+
+---
+
+### Incident F — Clicking `CONNECTED SCREENS` / `Screen` Picker Marks Layout `"Edited"` & Triggers Unsaved-Changes Modal (`04:17:04`–`04:17:19` — Documented for Review)
+
+- **Symptom:** After clicking a monitor in the `CONNECTED SCREENS` strip (`04:16:40`–`04:16:42`, flashing preview panels `27451` and `27452`) and then opening the `Workspace` dropdown (`04:17:04`, `windowNumber=27462`) to switch layouts, Tidy presented the modal alert sheet `"Unsaved changes in '...'"` (`04:17:16`, `_NSAlertPanel` `27465`).
+- **Root Cause (`LayoutEditorViewModel.swift` lines 194–197):**
+  - `selectTargetDisplayForActiveProfile` calls `editor.updateTargetDisplayForActiveProfile(display)`, which mutates `draft.setTargetDisplay(display, for: activeSetupProfile)` and stamps `draft.updatedAt = Date()` even when the selected `display` is already the active display (or when the user is only previewing screens before switching workspaces), setting `hasUnsavedChanges` (`draft != savedBaseline`) to `true`.
+- **Recommended Fix:**
+  - In `LayoutEditorViewModel.updateTargetDisplayForActiveProfile(_:)`, guard `draft.resolvedTargetDisplay(for: activeSetupProfile) != display` before mutating `draft` and `draft.updatedAt`, or auto-persist display target switches just like `setActiveSetupProfile` persists profile changes.
+
+---
+
 ## 3. Automated Test Matrix (`TidyTests` — 20 Tests)
 
 | Suite | Test Case | Verifies |

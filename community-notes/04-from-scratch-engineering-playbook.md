@@ -2,7 +2,7 @@
 
 **Context:** Building **Tidy for macOS** — a native Swift/SwiftUI menu-bar workspace manager, multi-monitor layout engine, dotfiles config store, and Model Context Protocol (MCP) server — from line 1 to live hardware verification on a 3-monitor Apple Silicon setup.
 
-If you walked in this morning knowing basic programming (variables, functions, structs, UI views) but **nothing** about macOS internals, WindowServer, Inter-Process Communication (IPC), multi-monitor coordinate geometry, OS security/TCC, or AI agent tool design, here is the complete mental model you now own.
+If you walked in this morning knowing basic programming (variables, functions, structs, UI views) but **nothing** about macOS internals, WindowServer, Inter-Process Communication (IPC), multi-monitor coordinate geometry, OS security/TCC, or AI agent tool design, here is the complete mental model you now own—complete with official documentation, local macOS SDK header paths, CLI debugging commands, and open-source references.
 
 ---
 
@@ -26,6 +26,11 @@ If you walked in this morning knowing basic programming (variables, functions, s
   - Set `level = .floating` (or `.statusBar`), `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, and `hidesOnDeactivate = false`.
   - For passive previews, set `ignoresMouseEvents = true` so mouse clicks pass straight through the overlay to the apps underneath.
 
+### Resources for Layer 1
+- **Apple Docs — `LSUIElement` (LaunchServices Agent App):** [Information Property List Key Reference: LSUIElement](https://developer.apple.com/documentation/bundleresources/information_property_list/lsuielement)
+- **Apple Docs — SwiftUI `MenuBarExtra` & `.menuBarExtraStyle(.window)`:** [MenuBarExtra](https://developer.apple.com/documentation/swiftui/menubarextra) · [OpenWindowAction](https://developer.apple.com/documentation/swiftui/openwindowaction)
+- **Apple Docs — Non-Activating Floating Panels (`NSPanel`):** [NSPanel](https://developer.apple.com/documentation/appkit/nspanel) · [NSWindow.StyleMask.nonactivatingPanel](https://developer.apple.com/documentation/appkit/nswindow/stylemask/nonactivatingpanel) · [NSWindow.CollectionBehavior](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior) · [NSWindow.Level](https://developer.apple.com/documentation/appkit/nswindow/level)
+
 ---
 
 ## Layer 2 — How One App Controls Another App’s Windows (IPC & WindowServer)
@@ -47,6 +52,18 @@ Because every app runs in its own isolated virtual memory space, you cannot dire
 - **The two-part engineering fix (`WindowManaging.swift`):**
   1. **In-Process Bundle Filtering (92% IPC Reduction):** When applying or undoing a layout that only assigns 2 apps, filter `NSWorkspace.shared.runningApplications` by `bundleIdentifiers: Set<String>` *in memory* before creating any `AXUIElement` handle—dropping cross-process inspections from `50` app scans down to `4`.
   2. **Per-Handle Timeout Clamping:** Immediately call `AXUIElementSetMessagingTimeout(appElement, 0.20)` (`200ms`) on every `AXUIElement` handle so a hung background process can never stall the UI.
+
+### Resources for Layer 2
+- **Apple Docs — Quartz Window Services (`CGWindowList`):** [CGWindowListCopyWindowInfo](https://developer.apple.com/documentation/coregraphics/1455137-cgwindowlistcopywindowinfo) · [CGWindowListOption](https://developer.apple.com/documentation/coregraphics/cgwindowlistoption) · [Required Window List Keys (`kCGWindowLayer`, `kCGWindowBounds`, `kCGWindowOwnerPID`)](https://developer.apple.com/documentation/coregraphics/quartz_window_services/required_window_list_keys)
+- **Apple Docs — `AXUIElement` & Messaging Timeouts (`ApplicationServices` / `HIServices`):** [AXUIElement.h Reference](https://developer.apple.com/documentation/applicationservices/axuielement_h) · [AXUIElementCreateApplication](https://developer.apple.com/documentation/applicationservices/1462085-axuielementcreateapplication) · [AXUIElementSetMessagingTimeout](https://developer.apple.com/documentation/applicationservices/1459055-axuielementsetmessagingtimeout) · [AXValue.h](https://developer.apple.com/documentation/applicationservices/axvalue_h)
+- **Read the Unabridged C Headers Directly on Your Mac** (Apple's web docs leave out many comments that exist in the SDK headers):
+  ```bash
+  # Open the authoritative AXUIElement and CGWindow C headers in Cursor/Xcode:
+  SDK=$(xcrun --show-sdk-path)
+  ls "$SDK/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/Headers/"
+  # Key files: AXUIElement.h, AXAttributeConstants.h, AXRoleConstants.h, AXActionConstants.h, AXValue.h, AXError.h
+  ```
+- **Visual GUI Tool — Xcode Accessibility Inspector:** Launch **Xcode → Open Developer Tool → Accessibility Inspector** to hover over any window on macOS and inspect its live `AXRole`, `AXSubrole`, `AXPosition`, `AXSize`, and actions in real time.
 
 ---
 
@@ -79,6 +96,11 @@ In `ConnectedDisplay`, we explicitly store **both**:
 - `usableFrame` and `fullFrame` (converted to top-left `AX` coordinates for moving app windows), and
 - `appKitFrame` (raw bottom-left `AppKit` coordinates for placing `NSPanel` overlays and privacy shields).
 
+### Resources for Layer 3
+- **Apple Docs — `NSScreen` Frames & Usable Area:** [NSScreen](https://developer.apple.com/documentation/appkit/nsscreen) · [NSScreen.frame](https://developer.apple.com/documentation/appkit/nsscreen/1388387-frame) · [NSScreen.visibleFrame](https://developer.apple.com/documentation/appkit/nsscreen/1388369-visibleframe) · [NSScreen.backingScaleFactor](https://developer.apple.com/documentation/appkit/nsscreen/1388388-backingscalefactor)
+- **Apple Archive — Cocoa Drawing & Coordinate Systems Guide:** [Cocoa Drawing Guide: Coordinate Systems and Transforms](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/CocoaDrawingGuide/Transforms/Transforms.html)
+- **Apple Docs — Quartz Display Services (Top-Left Global Display Space):** [Quartz Display Services](https://developer.apple.com/documentation/coregraphics/quartz_display_services)
+
 ---
 
 ## Layer 4 — Why Real-World Apps Don’t Behave Like Textbook Examples
@@ -108,6 +130,15 @@ When you test a window manager against dummy test windows, everything works on t
   - OrbStack enforces `NSWindow.minSize.width = 600px`. When told to resize to `480px`, macOS silently clamps OrbStack to `600px`, causing its right edge (`-3240`) to overlap the left `120px` of Obsidian (`-3360`)!
   - **The reflow algorithm (`LayoutApplyCoordinator.swift`):** Sort planned moves left-to-right (`minX`), then top-to-bottom (`minY`). After moving each window, read back its **actual** `AX` frame (`readAXFrame`). If `actualFrame.maxX > adjustedTarget.maxX + 4`, record the boundary shift (`-3360 → -3240`) and automatically shift and narrow all vertically overlapping right-hand neighbors (`Obsidian` becomes `648px` wide at `X = -3240`: `600 + 648 + 672 = 1920px`, zero overlap).
 
+### Resources for Layer 4
+- **Electron Custom Frameless Windows & macOS Subroles:** [Electron Docs: Custom Window Interactions & `titleBarStyle` on macOS](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions)
+- **Open-Source macOS Window Managers (See How Others Handle `AXUIElement` Quirks):**
+  - [**Rectangle** (`rxhanson/Rectangle` — Swift)](https://github.com/rxhanson/Rectangle) — Look at `AccessibilityElement.swift` and `WindowCalculation.swift` for cross-display `position → size → position` handling.
+  - [**AeroSpace** (`nikitabobko/AeroSpace` — Swift)](https://github.com/nikitabobko/AeroSpace) — Modern tree-based tiling WM in Swift; documents macOS Accessibility limitations and Electron window heuristics in detail.
+  - [**Amethyst** (`ianyh/Amethyst` — Swift)](https://github.com/ianyh/Amethyst) & [**Silica** (`ianyh/Silica`)](https://github.com/ianyh/Silica) — Accessibility wrapper layer for macOS windows.
+  - [**yabai** (`koekeishiya/yabai` — C)](https://github.com/koekeishiya/yabai) — Deep reference on macOS `WindowServer`, Spaces, layers, and subroles.
+  - [**Hammerspoon `hs.window`** (`Hammerspoon/hammerspoon` — Objective-C / Lua)](https://github.com/Hammerspoon/hammerspoon/blob/master/extensions/window/libwindow.m) — Classic reference for `AXUIElement` window manipulation workarounds.
+
 ---
 
 ## Layer 5 — Hardware Display Identity & Hotplug State Machines
@@ -121,6 +152,14 @@ When you test a window manager against dummy test windows, everything works on t
   2. Match displays using a 3-tier hierarchy: **Hardware UUID first** → **Name + Pixel Resolution + Scale Factor second** → **User-confirmed remembered fallback per `SetupProfile` (`Regular` vs. `Work`) third**.
   3. Observe `NSApplication.didChangeScreenParametersNotification` and automatically update stored display names whenever a UUID match is found with a newly stripped/added `(1)` suffix.
 
+### Resources for Layer 5
+- **Apple Docs — Hardware Display UUIDs (`ColorSync` / `CoreGraphics`):** [CGDisplayCreateUUIDFromDisplayID](https://developer.apple.com/documentation/colorsync/1458822-cgdisplaycreateuuidfromdisplayid) · [CGDisplayGetDisplayIDFromUUID](https://developer.apple.com/documentation/colorsync/1458812-cgdisplaygetdisplayidfromuuid)
+- **Apple Docs — Hotplug Notification:** [NSApplication.didChangeScreenParametersNotification](https://developer.apple.com/documentation/appkit/nsapplication/1428473-didchangescreenparametersnotific)
+- **CLI Command — Inspect Connected Display EDIDs, Resolutions & UUIDs:**
+  ```bash
+  system_profiler SPDisplaysDataType
+  ```
+
 ---
 
 ## Layer 6 — macOS Security, TCC, and Why Recompiling Breaks Permissions
@@ -132,6 +171,19 @@ When you test a window manager against dummy test windows, everything works on t
   - When you build locally with ad-hoc code signing (`CODE_SIGN_IDENTITY = "-"`), there is no stable Apple Developer certificate authority. So TCC binds your permission grant to the exact cryptographic **Code Directory Hash (`CDHash`)** of the compiled binary.
   - Recompiling changes the binary's `CDHash`. System Settings still shows the toggle **ON** for the *previous* binary hash, while the kernel blocks the *new* binary!
 - **The fix:** Run `/usr/bin/tccutil reset Accessibility app.tidy.macos` (wired up to a 1-click **Reset & Re-Add** button in the app banner) and poll `AXIsProcessTrusted()` on a 1-second timer *only* while untrusted so the warning banner vanishes the instant the user flips the switch.
+
+### Resources for Layer 6
+- **Apple Docs — Checking & Prompting for Accessibility Trust:** [AXIsProcessTrusted](https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted) · [AXIsProcessTrustedWithOptions](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions)
+- **Apple Tech Note — Inside Code Signing, Requirements, and `CDHash`:** [TN3126: Inside Code Signing: Requirements](https://developer.apple.com/documentation/technotes/tn3126-inside-code-signing-requirements) · [macOS Code Signing In Depth](https://developer.apple.com/documentation/security/code_signing_services)
+- **CLI Commands — Inspect Binary `CDHash` and Reset TCC Permissions:**
+  ```bash
+  # 1. Inspect the Mach-O CDHash and designated code requirement of your built app:
+  codesign -dvvv build/DerivedData/Build/Products/Debug/Tidy.app
+  codesign -d -r- build/DerivedData/Build/Products/Debug/Tidy.app
+
+  # 2. Reset stale Accessibility TCC entries for a bundle identifier:
+  tccutil reset Accessibility app.tidy.macos
+  ```
 
 ---
 
@@ -150,6 +202,11 @@ When you test a window manager against dummy test windows, everything works on t
   - *Systems approach (`TidyConfigStore.swift`):* Read files with `Data(contentsOf: url, options: .mappedIfSafe)` (virtual memory mapping) and compute a **64-bit FNV-1a hash** + byte count (`FileStamp`, just **16 bytes per file**).
   - Always write files atomically (`options: [.atomic]`) and maintain `~/.config/tidy/backups/last-known-good/` so a syntax typo in a hand-edited JSON file never wipes the user's workspaces.
 
+### Resources for Layer 7
+- **XDG Base Directory Specification (`~/.config/` convention):** [freedesktop.org XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
+- **FNV-1a 64-Bit Non-Cryptographic Hash Specification:** [Fowler–Noll–Vo Hash Function (IETF Draft & Constants `14695981039346656037` / `1099511628211`)](https://datatracker.ietf.org/doc/html/draft-eastlake-fnv)
+- **Apple Docs — Memory-Mapped Reads & Atomic File Writes:** [Data.ReadingOptions.mappedIfSafe](https://developer.apple.com/documentation/foundation/nsdata/readingoptions/mappedifsafe) · [Data.WritingOptions.atomic](https://developer.apple.com/documentation/foundation/nsdata/writingoptions/atomic) · [JSONEncoder.OutputFormatting.sortedKeys](https://developer.apple.com/documentation/foundation/jsonencoder/outputformatting/sortedkeys)
+
 ---
 
 ## Layer 8 — How to Design MCP Tools for AI Coding Agents
@@ -167,3 +224,43 @@ Instead of forcing the LLM to do geometry math, design tools around **agent inte
 - `tidy_tether_companion_window(anchorApp: "Cursor", companionApp: "Simulator", companionRatio: 0.35)` — Automatically finds whichever monitor holds `Cursor`, gives `Cursor` `65%` on the left, unminimizes `Simulator` from the Dock into the right `35%`, and records an undo checkpoint.
 - `tidy_focus_session(keepVisibleApps, shieldOtherDisplays: true)` — Stages the needed apps and raises `ScreenBlockerController` privacy shields before an agent records a browser demo or screen capture.
 - `tidy_restore_checkpoint()` — Clears shields and restores every window to its exact pre-task pixel frame in one call.
+
+### Resources for Layer 8
+- **Model Context Protocol (MCP) Official Specification & Tool Design:** [Model Context Protocol Introduction](https://modelcontextprotocol.io/introduction) · [MCP Tools Architecture & Best Practices](https://modelcontextprotocol.io/docs/concepts/tools)
+- **Anthropic Engineering Guide — Building Effective Agents & Tool Interfaces:** [Building Effective Agents (Tool Design & Poka-Yoke Principles)](https://www.anthropic.com/research/building-effective-agents)
+- **Swift Official MCP SDK:** [`modelcontextprotocol/swift-sdk`](https://github.com/modelcontextprotocol/swift-sdk)
+
+---
+
+## Appendix — Hands-On Terminal One-Liners to Explore macOS Window Internals Yourself
+
+Any engineer can run these commands right now in Terminal on macOS to see everything described above in action:
+
+```bash
+# 1. Dump every visible layer-0 window on screen (Owner App, PID, Window ID, and Top-Left Bounds) via CoreGraphics:
+swift -e '
+import CoreGraphics, Foundation
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+    let owner = w[kCGWindowOwnerName as String] ?? "?"
+    let pid = w[kCGWindowOwnerPID as String] ?? 0
+    let bounds = w[kCGWindowBounds as String] ?? [:]
+    print("\(owner) (PID \(pid)): \(bounds)")
+}
+'
+
+# 2. Compare AppKit bottom-left frames vs. Accessibility top-left frames across all connected monitors:
+swift -e '
+import AppKit
+let screens = NSScreen.screens
+let primaryH = screens.first?.frame.height ?? 0
+for s in screens {
+    let f = s.frame
+    let axY = primaryH - f.origin.y - f.height
+    print("\(s.localizedName): AppKit=\(f)  -->  AX=(\(f.origin.x), \(axY), \(f.width)x\(f.height))")
+}
+'
+
+# 3. Read the raw Apple HIServices Accessibility C headers on your machine:
+open "$(xcrun --show-sdk-path)/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/Headers"
+```
