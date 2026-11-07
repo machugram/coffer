@@ -3,7 +3,7 @@
 **Product:** Tidy for macOS — a native menu-bar workspace & window manager  
 **Platform:** macOS 14 Sonoma+, Swift / SwiftUI, XcodeGen (`project.yml`)  
 **Status:** Implemented (Phases 0–6) · Bundle ID `app.tidy.macos`  
-**Companion docs:** [Engineering blog](ENGINEERING_BLOG.md) · [ADRs](ADR.md) · [Engineering report](ENGINEERING_REPORT.md) · [PRD](../PRD.md)
+**Companion docs:** [Engineering blog](ENGINEERING_BLOG.md) · [2026 Competitive Landscape](WORKSPACE_STATE_AND_COMPETITORS.md) · [Competitive Matrix](COMPETITIVE_COMPARISON.md) · [ADRs](ADR.md) · [Engineering report](ENGINEERING_REPORT.md) · [PRD](../PRD.md)
 
 > **One-sentence architecture:** A menu-bar agent with a canvas editor and a
 > purely functional gapless-layout core, whose only side effects flow through

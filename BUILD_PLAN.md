@@ -215,6 +215,42 @@ Sync workspaces with macOS Focus Modes (`Work`, `Deep Work`, `Do Not Disturb`, `
 - **Native macOS Shortcuts & CLI Hook (`tidy://focus?mode=work` / `./scripts/tidy focus work`):**
   - Connects directly to macOS **Shortcuts → Personal Automation → When Focus Mode turns on** so toggling Work or Do Not Disturb in macOS Control Center stages your workspace and screen shields automatically.
 
+## Phase 12 — Multi-Window Same-App Assignments & Repo / Title Matching (`feature/multi-window-and-project-matching`)
+
+Solve the *"two Cursor windows (`door` and `api`) or two Terminal windows in one workspace"* problem highlighted in [docs/WORKSPACE_STATE_AND_COMPETITORS.md](docs/WORKSPACE_STATE_AND_COMPETITORS.md):
+
+- **Optional `windowTitleHint` on `AppAssignment` (`~/.config/tidy/layouts/<id>.json`):**
+  - Each zone assignment can optionally specify `windowTitleHint` (case-insensitive substring / project / repo hint, e.g. `"door"`, `"staging"`).
+- **Disambiguated Multi-Zone Same-App Validation (`LayoutValidator`):**
+  - Continue rejecting accidental duplicate bundle IDs across zones when no `windowTitleHint` is provided.
+  - Allow the same `bundleIdentifier` across multiple zones when each assignment has a distinct non-empty `windowTitleHint` (e.g. Cursor `"door"` on Left + Cursor `"api"` on Right).
+- **Repo-Aware Preflight & Apply Resolution (`LayoutApplyCoordinator`):**
+  - Automatically match candidate windows whose `disambiguationLabel` (window title) contains `windowTitleHint`.
+  - Guarantee that a single `DiscoveredWindow.id` is never claimed by two different zones in the same layout apply.
+
+## Phase 13 — Per-Zone Launch Targets & Cold-Start Preflight Launch (`feature/launch-targets-and-cold-start`)
+
+Bridge the Monday-morning post-reboot cold-start gap without violating Tidy's "no surprise auto-launch" guarantee:
+
+- **Optional `launchTarget` on `AppAssignment` (`~/.config/tidy/layouts/<id>.json`):**
+  - Each zone assignment can store an optional `launchTarget` (local folder/repo path such as `~/Documents/door` or URL such as `http://localhost:3000`).
+- **Explicit Cold-Start Launch in Preflight & CLI (`WindowManaging.launchApplicationIfNeeded`):**
+  - Regular `Apply Now` never launches closed apps unannounced.
+  - `ApplyPreflightSheetView` exposes a 1-click **Launch Missing Apps** button whenever `plan.missingApps` is non-empty, launching closed apps (and opening their `launchTarget` folder/URL if set) and refreshing preflight in place.
+  - CLI & URL router support opt-in `tidy://apply?name=<layout>&launch=true` (`./scripts/tidy apply <name> --launch`).
+
+## Phase 14 — Complete `TidyMCPDispatcher` & `scripts/tidy-mcp` Stdio Server (`feature/mcp-stdio-and-agent-tools`)
+
+Turn Tidy's internal agent dispatcher into a complete local MCP server for Cursor, Claude Code, and Codex:
+
+- **Implement `diagnoseLayoutFit` (`tidy_diagnose_layout_fit`) & `snapshotAndCodify` (`tidy_snapshot_and_codify`):**
+  - `diagnoseLayoutFit`: checks assigned apps against the target monitor's pixel dimensions, detecting minimum-width clamping overflow and computing recommended normalized zone widths.
+  - `snapshotAndCodify`: captures live windows on the active monitor into a validated gapless `SavedLayout`, binds it to the active `SetupProfile`, and persists it to `~/.config/tidy/layouts/<id>.json`.
+- **`tidy://mcp/...` URL Routing (`TidyURLCommandRouter`):**
+  - Route `tidy://mcp/tether`, `tidy://mcp/stage`, `tidy://mcp/diagnose`, `tidy://mcp/snapshot`, and `tidy://mcp/restore`.
+- **Standalone `scripts/tidy-mcp` Stdio JSON-RPC 2.0 Server:**
+  - Zero-dependency MCP server over `stdin`/`stdout` implementing `initialize`, `tools/list`, and `tools/call` over `~/.config/tidy/` and `tidy://` URL commands.
+
 ## Architecture guidance
 
 - **UI:** SwiftUI for compact popover and larger editor (anchored or detachable per Phase 0). Keep editor state in observable view models; avoid a document-style main editor window and avoid Settings-table layout editing.

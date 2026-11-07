@@ -1,5 +1,7 @@
 # Competitive Comparison — Why Tidy Beats Every Alternative
 
+**Companion intelligence report:** [2026 Competitive Landscape & Workspace-Context Report](WORKSPACE_STATE_AND_COMPETITORS.md) (`TileOrg`, `ShiftPlus`, `Cove`, `Ikuna`, `Bunch`, `Raycast Layouts`, `Panely`, `BetterStage`, `Moom`, `Rectangle Pro`, `AeroSpace`, `yabai`)
+
 **Positioning:** Rectangle is for throwing one window. Tiling WMs (`yabai`, `Aerospace`) are for living inside an always-on window manager. **Tidy is for named multi-app workspaces you can design on a visual canvas, version in `~/.config/tidy/`, and apply without overlap or surprises.**
 
 ---
