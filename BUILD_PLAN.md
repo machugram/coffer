@@ -156,6 +156,51 @@ Interaction requirements:
 
 **Done when:** The PRD MVP acceptance criteria are satisfied or explicitly marked with a concrete blocker and mitigation.
 
+## Phase 7 — Performance hardening and zero-jank execution
+
+- Set a strict per-app Accessibility Mach IPC timeout (`AXUIElementSetMessagingTimeout(..., 0.20)`) so an unresponsive or paused third-party app never blocks Tidy for macOS's default 6-second timeout.
+- Scope `enumerateEligibleWindows(bundleIdentifiers:)` during preflight, apply, and undo so Tidy only queries the apps actually assigned in the active layout (cutting cross-process AX IPC calls by 85–90%).
+- Keep canvas divider drag-resizing (`ZonePartitionEngine.setInteriorBoundary`) allocation-free and smooth at 120Hz ProMotion frame rates.
+- Ensure 0% idle CPU when no menu-bar or editor action is running.
+
+**Done when:** Scoped enumeration and 200ms AX timeout are active in `WindowManaging`, and all unit tests pass in under 150ms.
+
+## Phase 8 — Student & Educator discount, licensing, and distribution
+
+- Offer a **70% Student & Educator Discount** ($5 one-time Student License vs. $15 Standard Indie License for up to 3 Macs; free build-from-source remains open).
+- Support automatic `.edu` / academic email and **GitHub Student Developer Pack** verification at checkout (Polar.sh / Lemon Squeezy).
+- Add a clean in-app `License & Student Pass` sheet (`Config & Tools → Student & Indie License…`) and a Student Discount section on the marketing page (`site/index.html`).
+- Package a Developer-ID-signed and notarized `.dmg` + Homebrew Cask (`brew install --cask tidy`) so users never encounter ad-hoc TCC CDHash resets.
+
+**Done when:** Student discount pricing and verification flow are documented on the product page and in the project roadmap.
+
+## Phase 9 — Next-generation fluid UI & UX polish
+
+- Direct canvas divider drag handles (`CanvasDivider`) with live pixel + percentage readouts.
+- Configurable inter-zone & screen-edge **breathing gap / padding** (`0pt`, `4pt`, `8pt`, `12pt`) for users who like subtle desktop margins around tiled windows while preserving gapless proportional math.
+- Drag `.app` bundles directly from Finder/Dock onto canvas zones in addition to the running-app tray.
+- Animated spring transitions on the canvas when switching presets, undoing, or triggering Smart Clamped-Window Reflow.
+- Quick one-click **Flash on Monitor** & **Show on Monitor** live zone projection for multi-monitor setups.
+
+**Done when:** Direct divider dragging, live physical monitor overlays, and visual polish are active in the editor.
+
+## Phase 10 — Local MCP server (`tidy-mcp`) & AI / agentic workspace workflows
+
+Keep the core macOS app lightweight and account-free while exposing Tidy to AI coding agents (Cursor, Claude Desktop, Windsurf, CLI agents) through a local **Model Context Protocol (MCP)** server (`tidy-mcp`) that reads/writes `~/.config/tidy/` and triggers Tidy actions locally:
+
+- **MCP Tools (`tidy-mcp` over stdio, implemented in `Tidy/Core/MCP/TidyMCPTools.swift`):**
+  - `tidy_inspect_desktop_topology` — returns the live multi-monitor map (left-to-right physical order, UUIDs, resolutions, active `Regular` / `Work` profile), visible apps on each monitor, and minimized apps in the Dock.
+  - `tidy_tether_companion_window(anchorApp, companionApp, companionOnRight?, companionRatio?)` — docks a companion app (Simulator, Safari, Terminal) right beside the user's active anchor app (e.g. Cursor) on the same monitor without disturbing other monitors.
+  - `tidy_stage_task_workspace(taskName, apps[], onScreen?, primaryRatio?)` — stages 1–4 apps into an optimal gapless partition for an agent task without requiring coordinate math from the LLM; unminimizes Dock windows and captures a restore checkpoint.
+  - `tidy_diagnose_layout_fit(layout, screen)` — detects min-width clamping (e.g. OrbStack 600px vs 480px zone) and proposes auto-reflowed gapless splits.
+  - `tidy_focus_session(keepVisibleApps[], shieldOtherDisplays?)` — stages only the needed apps for a recording, screen share, or deep-work session and raises non-destructive Screen Blocking shields on secondary monitors.
+  - `tidy_snapshot_and_codify(name, profile)` — captures live window geometry on a display, snaps it into a validated gapless partition, and writes `~/.config/tidy/layouts/<id>.json`.
+  - `tidy_restore_checkpoint()` — clears active Screen Blocking shields and restores exact pre-task window geometry across monitors.
+- **AI-assisted workflows (zero cloud lock-in):**
+  - **Natural-language → Validated Gapless Layout:** Ask Cursor or Claude *"Create a Tidy workspace for iOS debugging on my right Dell monitor: Cursor 50% left, Simulator 25% middle, Safari + Terminal stacked 25% right"* → validated and written straight to `~/.config/tidy/layouts/ios-debug.json`.
+  - **Context-Aware Agent Stage Setting:** When a Cursor agent starts a `browser-use` or iOS Simulator verification task, it can call `tidy_apply_workspace` to put Cursor and the browser/Simulator side-by-side automatically, then `tidy_undo()` when finished.
+  - **Smart Layout Recommender from Capture History:** Analyze local captured drafts on-device to suggest a `Regular` (laptop) vs. `Work` (dual-monitor) layout pair.
+
 ## Architecture guidance
 
 - **UI:** SwiftUI for compact popover and larger editor (anchored or detachable per Phase 0). Keep editor state in observable view models; avoid a document-style main editor window and avoid Settings-table layout editing.

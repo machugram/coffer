@@ -1,0 +1,76 @@
+# LinkedIn Posts — Tidy Product & Engineering Stories
+
+Ready-to-post LinkedIn posts for sharing both the **systems engineering lessons** and the **product thinking** behind Tidy.
+
+---
+
+## Post 1 — Systems Engineering Angle ("What macOS WindowServer teaches you when you build a window manager")
+
+**Headline:** Moving a window on macOS looks like 15 lines of Swift—until you test it on 3 monitors with Safari, Obsidian, OrbStack, and iOS Simulator.
+
+While building **Tidy** (a native macOS workspace manager in Swift & SwiftUI), I ran into a series of fascinating macOS WindowServer and Accessibility (`AXUIElement`) behaviors on a 3-display setup (MacBook Pro + two identical Dell P2419H monitors):
+
+1. **Safari’s 90px Full-Screen Ghost Window:**  
+   When Safari is in native macOS Full Screen, it exposes *two* layer-0 windows: the `1920×1080` browser and a `1920×90` toolbar companion window. If your window filter allows 90pt-tall windows, your window manager treats Safari as a multi-window app—or tries to tile the toolbar strip.
+
+2. **Electron’s `"AXUnknown"` Subrole & Off-Screen Helpers:**  
+   Filtering strictly for `kAXStandardWindowSubrole` works for Finder and Safari, but breaks Electron apps with custom traffic lights like **Obsidian** and **Cursor** (which report `subrole = "AXUnknown"`). Even trickier: Obsidian keeps an off-screen `500×500` background window alive, requiring a cross-check against `CGWindowListCopyWindowInfo(.optionOnScreenOnly)`.
+
+3. **The Minimum-Width Cascade (Zero-Overlap Reflow):**  
+   On a 1920×1080 display, assigning OrbStack to a 25% left zone (`480px`) next to Obsidian in a 40% middle zone (`768px`) caused a 120px overlap—because OrbStack enforces a hard `600px` minimum width. We solved this by reading back the actual `AX` frame after each placement and automatically reflowing abutting right/bottom zones (`600px + 648px + 672px = 1920px`).
+
+4. **Identical Monitors & Dynamic OS Renaming:**  
+   Plug in two identical Dell monitors and macOS names them `DELL P2419H (1)` and `DELL P2419H (2)`. Unplug `#2`, and macOS immediately renames `#1` to `DELL P2419H`. Keying display pickers on `CGDisplayCreateUUIDFromDisplayID` (and syncing display names on `didChangeScreenParametersNotification`) keeps multi-monitor profiles rock solid.
+
+5. **Unminimizing from the Dock:**  
+   Minimized windows aren't returned by `.optionOnScreenOnly`, and setting `kAXMinimizedAttribute = false` triggers a ~0.35s Dock animation that swallows immediate resize calls unless you schedule post-animation settle passes.
+
+6. **The 6.0-Second `AXUIElement` IPC Timeout Trap (92% IPC Reduction):**  
+   `AXUIElementCopyAttributeValue` is synchronous Mach IPC with a 6.0-second default timeout. If you scan all 25+ running apps to apply a 3-app layout and one unrelated app is paused in a debugger, your UI freezes for 6 seconds. Filtering `NSWorkspace.shared.runningApplications` by assigned bundle IDs *before* creating `AXUIElement` handles cut cross-process IPC by **92%**, and `AXUIElementSetMessagingTimeout(app, 0.20)` caps worst-case latency at `200ms`.
+
+Building native developer tools on macOS is a great reminder that the last 20% of polish is all about respecting how real apps behave in the wild.
+
+#macOS #Swift #SwiftUI #SystemsEngineering #DeveloperTools #BuildInPublic
+
+---
+
+## Post 2 — Product Strategy Angle ("The Missing Middle in macOS Window Management")
+
+**Headline:** Why I built Tidy: the missing middle between window-throwers and full tiling window managers.
+
+If you use multiple monitors on a Mac, you’ve probably tried two extremes:
+
+- **Snap utilities (like Rectangle or Magnet):** Amazing for throwing a single window to the left half of your screen, butsaved multi-app workspaces live inside form-heavy Settings tables and opaque plist files.
+- **Tiling window managers (like yabai or Aerospace):** Awesome config-as-code power, but they ask you to adopt an always-on tiling lifestyle.
+
+I wanted the missing middle:
+- **Visual to design:** Split a realistic display canvas into gapless zones, drag dividers directly, and flash a translucent live preview onto your physical external monitor.
+- **Textual to own:** Every workspace lives in deterministic, git-diffable JSON under `~/.config/tidy/` so it sits in your dotfiles repo right next to your shell and editor config.
+- **Context-aware (`Regular` vs. `Work`):** Route the same workspace to your MacBook screen at a coffee shop and to your dual external monitors at your desk.
+- **Focus-friendly (`Screen Blocking`):** Shield secondary monitors or specific zones with a dark overlay during screen shares or deep work—dismissible with `Esc`, without quitting or hiding a single app.
+
+#ProductDesign #macOS #DeveloperExperience #Dotfiles #SwiftUI
+
+---
+
+## Post 3 — AI / MCP Architecture Angle ("Stop Exposing CRUD to AI Agents: How We Designed `tidy-mcp`")
+
+**Headline:** Why CRUD-style MCP tools fail for desktop apps—and what we built instead.
+
+When we first designed the Model Context Protocol (`MCP`) server for **Tidy** (our native macOS workspace manager), we made the classic mistake: we exposed our internal data model as CRUD tools (`list_layouts`, `create_layout(x, y, width, height)`, `apply_layout`).
+
+In practice, that’s the wrong abstraction for an AI coding agent like Cursor or Claude Code. When an agent launches iOS Simulator or a browser to verify a UI change, it doesn’t know:
+- Which of your 3 monitors currently holds your active editor
+- Whether the target companion app is minimized in the Dock
+- Whether an app like OrbStack enforces a `600px` minimum width that will overlap adjacent windows
+
+So we redesigned `tidy-mcp` around **spatial awareness and task intent**:
+
+1. **`tidy_inspect_desktop_topology()`** — Gives the agent a left-to-right physical map of connected monitors (`UUID`, origin, resolution), which apps are visible on each screen, and which apps are minimized in the Dock.
+2. **`tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)`** — Finds the exact monitor where `Cursor` is open, gives it `65%`, unminimizes `Simulator` from the Dock into the right `35%`, and leaves your other monitors untouched.
+3. **`tidy_focus_session(keepVisibleApps, shieldOthers)`** — Stages only the apps needed for a browser recording or demo and raises non-destructive dark shields on secondary monitors.
+4. **`tidy_restore_checkpoint()`** — Restores exact pre-task window geometry across all displays the moment the agent finishes testing.
+
+Good MCP design isn't about dumping your database schema into JSON-RPC—it's about giving the agent high-level primitives that respect human context.
+
+#MCP #AIAgents #Cursor #macOS #Swift #DeveloperTools
