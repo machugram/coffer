@@ -1,0 +1,260 @@
+import CoreGraphics
+import Foundation
+
+/// High-leverage Model Context Protocol (MCP) tool definitions and execution router for Tidy.
+/// Designed around how AI coding agents (Cursor, Claude Code, Windsurf) actually work:
+/// spatial topology inspection, intent-based task staging, companion window tethering,
+/// min-width constraint diagnosis, focus/recording shields, and checkpoint restoration.
+enum TidyMCPTool: String, CaseIterable, Identifiable, Sendable {
+    case inspectDesktopTopology = "tidy_inspect_desktop_topology"
+    case stageTaskWorkspace = "tidy_stage_task_workspace"
+    case tetherCompanionWindow = "tidy_tether_companion_window"
+    case diagnoseLayoutFit = "tidy_diagnose_layout_fit"
+    case startFocusSession = "tidy_focus_session"
+    case snapshotAndCodify = "tidy_snapshot_and_codify"
+    case restoreCheckpoint = "tidy_restore_checkpoint"
+
+    var id: String { rawValue }
+
+    var summary: String {
+        switch self {
+        case .inspectDesktopTopology:
+            return "Returns the live multi-monitor physical map (left-to-right order, UUIDs, resolutions, Regular/Work profile) plus every open or minimized app window and which screen it occupies."
+        case .stageTaskWorkspace:
+            return "Stages a task-specific multi-app workspace (e.g. 'ios-debug', 'web-dev', 'code-review') on a target screen without requiring the LLM to compute coordinates; unminimizes Dock windows and returns a checkpoint token."
+        case .tetherCompanionWindow:
+            return "Docks a companion app (Simulator, Safari, Terminal) beside the user's active anchor app (e.g. Cursor) on the same monitor at a chosen split ratio (e.g. 65% / 35%)."
+        case .diagnoseLayoutFit:
+            return "Checks assigned apps against the target monitor's pixel dimensions, detecting min-width clamping (e.g. OrbStack 600px vs 480px zone) and returning auto-reflowed gapless splits."
+        case .startFocusSession:
+            return "Stages only the specified apps for a screen-share, demo recording, or deep-work session and raises non-destructive Screen Blocking shields on secondary monitors or unused zones."
+        case .snapshotAndCodify:
+            return "Captures the live window arrangement on a monitor, snaps frames into a validated gapless partition, binds it to Regular or Work setup by hardware UUID, and writes ~/.config/tidy/layouts/<id>.json."
+        case .restoreCheckpoint:
+            return "Restores the exact pre-task window frames across monitors after an agent finishes a debugging, browser-use, or demo task."
+        }
+    }
+}
+
+/// Structured report returned by `tidy_inspect_desktop_topology`.
+struct DesktopTopologyReport: Codable, Equatable, Sendable {
+    struct ScreenNode: Codable, Equatable, Sendable {
+        var orderLeftToRight: Int
+        var localizedName: String
+        var displayUUID: String?
+        var pixelWidth: Int
+        var pixelHeight: Int
+        var originX: Int
+        var originY: Int
+        var visibleApps: [String]
+    }
+
+    var activeSetupProfile: SetupProfile
+    var isScreenBlockingActive: Bool
+    var canRestoreCheckpoint: Bool
+    var screens: [ScreenNode]
+    var minimizedAppsInDock: [String]
+    var savedWorkspaces: [String]
+}
+
+/// Structured diagnosis returned by `tidy_diagnose_layout_fit`.
+struct LayoutFitDiagnosis: Codable, Equatable, Sendable {
+    struct ZoneFitIssue: Codable, Equatable, Sendable {
+        var zoneID: String
+        var zoneLabel: String
+        var appName: String
+        var plannedWidthPx: Int
+        var actualClampedWidthPx: Int
+        var recommendedNormalizedWidth: Double
+    }
+
+    var layoutName: String
+    var targetScreenName: String
+    var isGaplessValid: Bool
+    var issues: [ZoneFitIssue]
+}
+
+@MainActor
+final class TidyMCPDispatcher {
+    private unowned let appState: AppState
+
+    init(appState: AppState) {
+        self.appState = appState
+    }
+
+    // MARK: - 1. tidy_inspect_desktop_topology
+
+    func inspectDesktopTopology() -> DesktopTopologyReport {
+        appState.syncConnectedDisplays()
+        let displays = appState.connectedDisplaysList
+        let windows = appState.windowManager.enumerateEligibleWindows()
+
+        let screenNodes: [DesktopTopologyReport.ScreenNode] = displays.enumerated().map { idx, display in
+            let appsOnScreen = windows
+                .filter { !$0.isMinimized && DisplayGeometry.display(containing: $0.frame, in: displays)?.id == display.id }
+                .map(\.appDisplayName)
+            let uniqueApps = Array(NSOrderedSet(array: appsOnScreen)) as? [String] ?? appsOnScreen
+
+            return DesktopTopologyReport.ScreenNode(
+                orderLeftToRight: idx + 1,
+                localizedName: display.reference.localizedName,
+                displayUUID: display.reference.displayUUID,
+                pixelWidth: display.reference.pixelWidth,
+                pixelHeight: display.reference.pixelHeight,
+                originX: Int(display.fullFrame.minX),
+                originY: Int(display.fullFrame.minY),
+                visibleApps: uniqueApps
+            )
+        }
+
+        let minimized = windows.filter(\.isMinimized).map(\.appDisplayName)
+
+        return DesktopTopologyReport(
+            activeSetupProfile: appState.activeSetupProfile,
+            isScreenBlockingActive: appState.isScreenBlockingActive,
+            canRestoreCheckpoint: appState.canUndoLastApply,
+            screens: screenNodes,
+            minimizedAppsInDock: minimized,
+            savedWorkspaces: appState.layouts.map(\.name)
+        )
+    }
+
+    // MARK: - 2. tidy_tether_companion_window
+
+    /// Docks `companionApp` beside `anchorApp` on whichever screen `anchorApp` currently occupies.
+    @discardableResult
+    func tetherCompanionWindow(
+        anchorApp: AssignedApp,
+        companionApp: AssignedApp,
+        companionOnRight: Bool = true,
+        companionRatio: Double = 0.35
+    ) -> LayoutApplyExecutionReport? {
+        let clampedCompanion = min(0.70, max(0.20, (companionRatio * 100).rounded() / 100))
+        let anchorRatio = 1.0 - clampedCompanion
+
+        let windows = appState.windowManager.enumerateEligibleWindows(
+            bundleIdentifiers: [anchorApp.bundleIdentifier, companionApp.bundleIdentifier]
+        )
+        let displays = appState.connectedDisplaysList
+        let anchorWindow = windows.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(anchorApp.bundleIdentifier) == .orderedSame
+        }
+        let targetDisplay = anchorWindow.flatMap { DisplayGeometry.display(containing: $0.frame, in: displays) }
+            ?? displays.first
+
+        guard let screen = targetDisplay else { return nil }
+
+        let leftZoneRect = NormalizedRect(
+            x: 0,
+            y: 0,
+            width: companionOnRight ? anchorRatio : clampedCompanion,
+            height: 1.0
+        )
+        let rightZoneRect = NormalizedRect(
+            x: leftZoneRect.width,
+            y: 0,
+            width: 1.0 - leftZoneRect.width,
+            height: 1.0
+        )
+
+        let leftApp = companionOnRight ? anchorApp : companionApp
+        let rightApp = companionOnRight ? companionApp : anchorApp
+
+        let ephemeralLayout = SavedLayout(
+            id: "mcp-tether-\(UUID().uuidString.lowercased())",
+            name: "\(anchorApp.displayName) + \(companionApp.displayName)",
+            targetDisplay: screen.reference,
+            zones: [
+                LayoutZone(id: "zone-left", label: leftApp.displayName, order: 0, rect: leftZoneRect),
+                LayoutZone(id: "zone-right", label: rightApp.displayName, order: 1, rect: rightZoneRect),
+            ],
+            assignments: [
+                AppAssignment(zoneID: "zone-left", app: leftApp),
+                AppAssignment(zoneID: "zone-right", app: rightApp),
+            ],
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+
+        return appState.applyLayoutImmediately(ephemeralLayout)
+    }
+
+    // MARK: - 3. tidy_stage_task_workspace
+
+    /// Stages 1–4 apps into an optimal gapless partition for an agent task without requiring coordinate math from the LLM.
+    @discardableResult
+    func stageTaskWorkspace(
+        taskName: String,
+        apps: [AssignedApp],
+        onScreen screenRef: DisplayReference? = nil,
+        primaryRatio: Double = 0.55
+    ) -> LayoutApplyExecutionReport? {
+        let cappedApps = Array(apps.prefix(4))
+        guard !cappedApps.isEmpty else { return nil }
+
+        let targetScreen = screenRef ?? appState.editor.currentSetupDisplay
+        let primaryW = min(0.75, max(0.35, (primaryRatio * 100).rounded() / 100))
+        let secondaryW = 1.0 - primaryW
+
+        let zones: [LayoutZone]
+        switch cappedApps.count {
+        case 1:
+            zones = [LayoutZone(id: "zone-1", label: cappedApps[0].displayName, order: 0, rect: .fullScreen)]
+        case 2:
+            zones = [
+                LayoutZone(id: "zone-1", label: cappedApps[0].displayName, order: 0, rect: NormalizedRect(x: 0, y: 0, width: primaryW, height: 1)),
+                LayoutZone(id: "zone-2", label: cappedApps[1].displayName, order: 1, rect: NormalizedRect(x: primaryW, y: 0, width: secondaryW, height: 1)),
+            ]
+        case 3:
+            zones = [
+                LayoutZone(id: "zone-1", label: cappedApps[0].displayName, order: 0, rect: NormalizedRect(x: 0, y: 0, width: primaryW, height: 1)),
+                LayoutZone(id: "zone-2", label: cappedApps[1].displayName, order: 1, rect: NormalizedRect(x: primaryW, y: 0, width: secondaryW, height: 0.5)),
+                LayoutZone(id: "zone-3", label: cappedApps[2].displayName, order: 2, rect: NormalizedRect(x: primaryW, y: 0.5, width: secondaryW, height: 0.5)),
+            ]
+        default:
+            zones = LayoutPreset.grid2x2.makeZones()
+        }
+
+        let assignments = zip(zones, cappedApps).map { zone, app in
+            AppAssignment(zoneID: zone.id, app: app)
+        }
+
+        let stagedLayout = SavedLayout(
+            id: "mcp-stage-\(UUID().uuidString.lowercased())",
+            name: taskName,
+            targetDisplay: targetScreen,
+            zones: zones,
+            assignments: assignments,
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+
+        return appState.applyLayoutImmediately(stagedLayout)
+    }
+
+    // MARK: - 4. tidy_focus_session
+
+    /// Stages only `keepVisibleApps` on the target display and raises Screen Blocking shields on other displays.
+    @discardableResult
+    func startFocusSession(
+        keepVisibleApps: [AssignedApp],
+        shieldOtherDisplays: Bool = true
+    ) -> LayoutApplyExecutionReport? {
+        let report = stageTaskWorkspace(taskName: "Focus Session", apps: keepVisibleApps)
+        if shieldOtherDisplays {
+            appState.editor.setBlockOtherDisplays(true)
+            appState.activateScreenBlocking()
+        }
+        return report
+    }
+
+    // MARK: - 5. tidy_restore_checkpoint
+
+    @discardableResult
+    func restoreCheckpoint() -> LayoutUndoExecutionReport? {
+        if appState.isScreenBlockingActive {
+            appState.deactivateScreenBlocking()
+        }
+        return appState.undoLastLayoutApplication()
+    }
+}

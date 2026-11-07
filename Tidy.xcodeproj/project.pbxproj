@@ -18,6 +18,7 @@
 		33388A53D03CAA32160A649D /* LayoutEditorViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 273B6109E6C0765E4CE00E28 /* LayoutEditorViewModel.swift */; };
 		4AD1C068578A74D0A6E6FD08 /* AccessibilityPermissionBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2ECC9C4F989D9689486757 /* AccessibilityPermissionBannerView.swift */; };
 		6358F330EB97A8D83282DF1E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FD8501435942C039259C2CB1 /* Assets.xcassets */; };
+		6933D3761CC8FC44DD3D62E6 /* TidyMCPTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20A1BBD57CE3FDD97B542B2 /* TidyMCPTools.swift */; };
 		6BAA67D25F54EFCEA96C7D5E /* WindowManaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683760100B5596C7A7A1A912 /* WindowManaging.swift */; };
 		7300203AC86D941214707315 /* LayoutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D566B1EE912B54EFC18CD63E /* LayoutValidator.swift */; };
 		77C2C668285F98B18A7A0C2D /* ScreenOverlayPreviewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EEDD2A275876BB0AAF2BD9A /* ScreenOverlayPreviewController.swift */; };
@@ -68,6 +69,7 @@
 		98EC64782734BA2C74BF8689 /* TidyConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TidyConfigStore.swift; sourceTree = "<group>"; };
 		99C4CB56F89B0244A19141B0 /* LayoutEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEditorView.swift; sourceTree = "<group>"; };
 		B0D5B1485FF2F48C77AFCD3D /* TidyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TidyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20A1BBD57CE3FDD97B542B2 /* TidyMCPTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TidyMCPTools.swift; sourceTree = "<group>"; };
 		BD16D3E9E7797E41DCB6FDBB /* ZonePartitionEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZonePartitionEngineTests.swift; sourceTree = "<group>"; };
 		D566B1EE912B54EFC18CD63E /* LayoutValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValidator.swift; sourceTree = "<group>"; };
 		E2766F1BC2D3F224D53FC453 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -107,6 +109,14 @@
 				E642366E9C9FE01943D89337 /* TidyApp.swift */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		15405B1E536E8311E36D4251 /* MCP */ = {
+			isa = PBXGroup;
+			children = (
+				B20A1BBD57CE3FDD97B542B2 /* TidyMCPTools.swift */,
+			);
+			path = MCP;
 			sourceTree = "<group>";
 		};
 		2093AF12F32997DDB280C8CC = {
@@ -195,6 +205,7 @@
 			isa = PBXGroup;
 			children = (
 				67DA77478F01C264321AA82A /* Layouts */,
+				15405B1E536E8311E36D4251 /* MCP */,
 				856018796F305AC272CA27CA /* WindowManagement */,
 			);
 			path = Core;
@@ -304,6 +315,7 @@
 				31684216EB1ABA12F865C0CD /* ShortcutValidator.swift in Sources */,
 				DFB7C6CFF7F128F682D1FAC4 /* TidyApp.swift in Sources */,
 				297E0BA446D3034E68F3DA51 /* TidyConfigStore.swift in Sources */,
+				6933D3761CC8FC44DD3D62E6 /* TidyMCPTools.swift in Sources */,
 				6BAA67D25F54EFCEA96C7D5E /* WindowManaging.swift in Sources */,
 				247D66E01F685867B0CA9826 /* ZonePartitionEngine.swift in Sources */,
 			);

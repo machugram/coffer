@@ -62,9 +62,20 @@ struct LayoutApplyPreflightPlan: Equatable, Sendable {
         }
     }
 
+    /// Apps that have multiple windows AND where the user explicitly chose "Leave unmoved" (`selectedWindowID == nil`).
     var unresolvedAmbiguousApps: [AssignedApp] {
         items.compactMap { item in
             if case .ambiguous(let app, _, let selectedID, _) = item.status, selectedID == nil {
+                return app
+            }
+            return nil
+        }
+    }
+
+    /// Apps with multiple windows where Tidy pre-selected the primary window (or the user picked one) in preflight.
+    var multiWindowApps: [AssignedApp] {
+        items.compactMap { item in
+            if case .ambiguous(let app, _, _, _) = item.status {
                 return app
             }
             return nil
@@ -106,7 +117,7 @@ struct LayoutApplyExecutionReport: Equatable, Sendable {
             parts.append("\(missingCount) not open")
         }
         if ambigCount > 0 {
-            parts.append("\(ambigCount) ambiguous skipped")
+            parts.append("\(ambigCount) skipped")
         }
         if failedCount > 0 {
             parts.append("\(failedCount) failed")
@@ -136,7 +147,12 @@ struct LayoutUndoExecutionReport: Equatable, Sendable {
 /// Builds preflight plans, executes confirmed layout moves, and performs single-step best-effort undo.
 @MainActor
 enum LayoutApplyCoordinator {
+    /// Sentinel value when the user explicitly selects "Leave unmoved" for a multi-window app in preflight.
+    static let explicitSkipWindowID = "__tidy_skip_window__"
+
     /// Builds a no-side-effect preflight plan by inspecting currently connected displays and open windows on demand.
+    /// For multi-window apps, pre-selects the primary/largest window by default so confirming preflight moves every assigned app
+    /// unless the user explicitly chooses "Leave unmoved".
     static func buildPreflightPlan(
         for layout: SavedLayout,
         profile: SetupProfile,
@@ -156,7 +172,10 @@ enum LayoutApplyCoordinator {
         let targetDisplay = resolved ?? chosenFallback
         let usableFrame = targetDisplay?.usableFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
-        let allWindows = windowManager.enumerateEligibleWindows()
+        let assignedBundles = Set(layout.assignments.map { $0.app.bundleIdentifier.lowercased() })
+        let allWindows = assignedBundles.isEmpty
+            ? []
+            : windowManager.enumerateEligibleWindows(bundleIdentifiers: assignedBundles)
         let softFocus = layout.softFocus ?? defaultSoftFocus
 
         let items: [ZonePreflightItem] = layout.zones.map { zone in
@@ -181,14 +200,31 @@ enum LayoutApplyCoordinator {
                     status: .matched(window: matchingWindows[0], targetFrame: targetFrame)
                 )
             default:
-                // PRD §8: multiple eligible windows are ambiguous — require explicit choice or leave unmoved.
-                let selectedID = ambiguousSelectionsByZoneID[zone.id]
+                // Default to the largest non-minimized window of the app (or largest minimized window if all are minimized)
+                // so applying works out of the box while still surfacing all candidates in the preflight picker.
+                let defaultPrimaryID = matchingWindows.max { a, b in
+                    if a.isMinimized != b.isMinimized {
+                        return a.isMinimized && !b.isMinimized
+                    }
+                    return (a.frame.width * a.frame.height) < (b.frame.width * b.frame.height)
+                }?.id ?? matchingWindows.first?.id
+
+                let rawSelection = ambiguousSelectionsByZoneID[zone.id]
+                let resolvedSelection: String?
+                if rawSelection == explicitSkipWindowID {
+                    resolvedSelection = nil
+                } else if let rawSelection, matchingWindows.contains(where: { $0.id == rawSelection }) {
+                    resolvedSelection = rawSelection
+                } else {
+                    resolvedSelection = defaultPrimaryID
+                }
+
                 return ZonePreflightItem(
                     zone: zone,
                     status: .ambiguous(
                         app: app,
                         candidates: matchingWindows,
-                        selectedWindowID: selectedID,
+                        selectedWindowID: resolvedSelection,
                         targetFrame: targetFrame
                     )
                 )
@@ -229,9 +265,11 @@ enum LayoutApplyCoordinator {
             )
         }
 
-        // Refresh window frames immediately before moving so undo captures exact pre-apply geometry.
+        // Refresh window frames immediately before moving (scoped to assigned apps only) so undo captures exact pre-apply geometry.
+        let assignedBundles = Set(plan.layout.assignments.map { $0.app.bundleIdentifier.lowercased() })
         let latestWindowsByID = Dictionary(
-            uniqueKeysWithValues: windowManager.enumerateEligibleWindows().map { ($0.id, $0) }
+            windowManager.enumerateEligibleWindows(bundleIdentifiers: assignedBundles).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
         )
 
         var plannedMoves: [(window: DiscoveredWindow, targetFrame: CGRect)] = []
@@ -251,6 +289,15 @@ enum LayoutApplyCoordinator {
             }
         }
 
+        // Sort left-to-right, then top-to-bottom so if a left/top window clamps to its minimum size (e.g. OrbStack 600px min-width),
+        // abutting right/bottom zones can automatically adjust their starting edge to prevent window overlap.
+        plannedMoves.sort { a, b in
+            if abs(a.targetFrame.minX - b.targetFrame.minX) > 4 {
+                return a.targetFrame.minX < b.targetFrame.minX
+            }
+            return a.targetFrame.minY < b.targetFrame.minY
+        }
+
         let priorStates = plannedMoves.map {
             LayoutUndoTransaction.PriorWindowState(window: $0.window, priorFrame: $0.window.frame)
         }
@@ -259,12 +306,56 @@ enum LayoutApplyCoordinator {
         var failedOutcomes: [WindowMoveOutcome] = []
         var movedPIDs: [pid_t] = []
 
+        // Track horizontal/vertical boundary shifts when an app enforces a minimum window size larger than its zone.
+        var clampedRightEdges: [(plannedMaxX: CGFloat, actualMaxX: CGFloat, minY: CGFloat, maxY: CGFloat)] = []
+        var clampedBottomEdges: [(plannedMaxY: CGFloat, actualMaxY: CGFloat, minX: CGFloat, maxX: CGFloat)] = []
+
         for move in plannedMoves {
-            let outcome = windowManager.setWindowFrame(move.window, to: move.targetFrame)
-            if outcome.isSuccess {
+            var adjustedTarget = move.targetFrame
+
+            for shift in clampedRightEdges {
+                let verticallyOverlaps = min(adjustedTarget.maxY, shift.maxY) - max(adjustedTarget.minY, shift.minY) > 8
+                if verticallyOverlaps && abs(adjustedTarget.minX - shift.plannedMaxX) <= 6 {
+                    let oldMaxX = adjustedTarget.maxX
+                    let newMinX = shift.actualMaxX
+                    let newWidth = max(200, oldMaxX - newMinX)
+                    adjustedTarget.origin.x = newMinX
+                    adjustedTarget.size.width = newWidth
+                }
+            }
+
+            for shift in clampedBottomEdges {
+                let horizontallyOverlaps = min(adjustedTarget.maxX, shift.maxX) - max(adjustedTarget.minX, shift.minX) > 8
+                if horizontallyOverlaps && abs(adjustedTarget.minY - shift.plannedMaxY) <= 6 {
+                    let oldMaxY = adjustedTarget.maxY
+                    let newMinY = shift.actualMaxY
+                    let newHeight = max(140, oldMaxY - newMinY)
+                    adjustedTarget.origin.y = newMinY
+                    adjustedTarget.size.height = newHeight
+                }
+            }
+
+            let outcome = windowManager.setWindowFrame(move.window, to: adjustedTarget)
+            if case .moved(_, _, let actualFrame) = outcome {
                 movedOutcomes.append(outcome)
                 if !movedPIDs.contains(move.window.processIdentifier) {
                     movedPIDs.append(move.window.processIdentifier)
+                }
+                if actualFrame.maxX > adjustedTarget.maxX + 4 {
+                    clampedRightEdges.append((
+                        plannedMaxX: adjustedTarget.maxX,
+                        actualMaxX: actualFrame.maxX,
+                        minY: adjustedTarget.minY,
+                        maxY: adjustedTarget.maxY
+                    ))
+                }
+                if actualFrame.maxY > adjustedTarget.maxY + 4 {
+                    clampedBottomEdges.append((
+                        plannedMaxY: adjustedTarget.maxY,
+                        actualMaxY: actualFrame.maxY,
+                        minX: adjustedTarget.minX,
+                        maxX: adjustedTarget.maxX
+                    ))
                 }
             } else {
                 failedOutcomes.append(outcome)
@@ -302,13 +393,13 @@ enum LayoutApplyCoordinator {
         _ transaction: LayoutUndoTransaction,
         windowManager: WindowManaging
     ) -> LayoutUndoExecutionReport {
-        let currentWindows = windowManager.enumerateEligibleWindows()
+        let undoBundles = Set(transaction.priorWindows.map { $0.window.bundleIdentifier.lowercased() })
+        let currentWindows = windowManager.enumerateEligibleWindows(bundleIdentifiers: undoBundles)
         var restoredCount = 0
         var unavailableApps: [String] = []
         var failedOutcomes: [WindowMoveOutcome] = []
 
         for prior in transaction.priorWindows {
-            // Match by exact window ID first, or fall back to single window of the same PID/bundleID.
             let candidate = currentWindows.first(where: { $0.id == prior.window.id })
                 ?? currentWindows.first(where: {
                     $0.processIdentifier == prior.window.processIdentifier &&

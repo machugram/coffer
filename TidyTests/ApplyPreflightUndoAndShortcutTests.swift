@@ -79,9 +79,14 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
 
         state.beginApplyPreflight(for: layout)
         let plan = try XCTUnwrap(state.activePreflightPlan)
-        XCTAssertEqual(plan.plannedMoveCount, 1) // Only Safari moves until user selects a Terminal window
+        XCTAssertEqual(plan.plannedMoveCount, 2) // Safari + pre-selected primary Terminal window
         XCTAssertEqual(plan.missingApps.map(\.displayName), ["Notes"])
-        XCTAssertEqual(plan.unresolvedAmbiguousApps.map(\.displayName), ["Terminal"])
+        XCTAssertEqual(plan.multiWindowApps.map(\.displayName), ["Terminal"])
+
+        // User can also explicitly choose "Leave unmoved" in preflight:
+        state.selectAmbiguousWindowInPreflight(zoneID: "zone-top-right", windowID: nil)
+        XCTAssertEqual(state.activePreflightPlan?.plannedMoveCount, 1)
+        XCTAssertEqual(state.activePreflightPlan?.unresolvedAmbiguousApps.map(\.displayName), ["Terminal"])
 
         // Cancel has zero side effects on windows.
         state.cancelApplyPreflight()
@@ -239,5 +244,155 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
                 existingBindings: [(owner: "Coding", chord: "opt+cmd+1")]
             )
         )
+    }
+
+    func testApplyReflowsAdjacentZonesWhenLeftWindowEnforcesMinimumWidth() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let dell = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "dell-2",
+                localizedName: "DELL P2419H (2)",
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: -3840, y: -68, width: 1920, height: 1050),
+            fullFrame: CGRect(x: -3840, y: -98, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: -3840, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [dell]
+        let state = AppState(configStore: store, windowManager: fake)
+
+        // Exact "tria" layout: Left (25% = 480px, OrbStack), Middle-Top (40% = 768px, Obsidian), Middle-Bottom (40% = 768px, Finder), Right (35% = 672px, Safari).
+        let layout = SavedLayout(
+            id: "tria",
+            name: "tria",
+            targetDisplay: dell.reference,
+            zones: [
+                LayoutZone(id: "zone-left", label: "Left", order: 0, rect: NormalizedRect(x: 0, y: 0, width: 0.25, height: 1)),
+                LayoutZone(id: "zone-3", label: "Zone 3", order: 1, rect: NormalizedRect(x: 0.25, y: 0, width: 0.40, height: 0.5)),
+                LayoutZone(id: "zone-4", label: "Zone 4", order: 2, rect: NormalizedRect(x: 0.25, y: 0.5, width: 0.40, height: 0.5)),
+                LayoutZone(id: "zone-right", label: "Right", order: 3, rect: NormalizedRect(x: 0.65, y: 0, width: 0.35, height: 1)),
+            ],
+            assignments: [
+                AppAssignment(zoneID: "zone-left", app: AssignedApp(bundleIdentifier: "dev.kdrag0n.MacVirt", displayName: "OrbStack")),
+                AppAssignment(zoneID: "zone-3", app: AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian")),
+                AppAssignment(zoneID: "zone-4", app: AssignedApp(bundleIdentifier: "com.apple.finder", displayName: "Finder")),
+                AppAssignment(zoneID: "zone-right", app: AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari")),
+            ],
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        try state.saveLayout(layout)
+
+        fake.windows = [
+            DiscoveredWindow(id: "orb", processIdentifier: 1, bundleIdentifier: "dev.kdrag0n.MacVirt", appDisplayName: "OrbStack", disambiguationLabel: "OrbStack", frame: .zero, isFrontmostApp: false),
+            DiscoveredWindow(id: "obs", processIdentifier: 2, bundleIdentifier: "md.obsidian", appDisplayName: "Obsidian", disambiguationLabel: "Obsidian", frame: .zero, isFrontmostApp: false),
+            DiscoveredWindow(id: "fnd", processIdentifier: 3, bundleIdentifier: "com.apple.finder", appDisplayName: "Finder", disambiguationLabel: "Finder", frame: .zero, isFrontmostApp: false),
+            DiscoveredWindow(id: "saf", processIdentifier: 4, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: .zero, isFrontmostApp: true),
+        ]
+        // OrbStack enforces a 600px minimum width (wider than the 480px 25% zone).
+        fake.minimumWidthByWindowID["orb"] = 600
+
+        _ = state.applyLayoutImmediately(layout)
+
+        // OrbStack clamps to 600px (-3840 .. -3240); Obsidian and Finder automatically shift their left edge to -3240 with width 648 (-3240 .. -2592) so nothing overlaps!
+        XCTAssertEqual(fake.movedFrames["orb"], CGRect(x: -3840, y: -68, width: 600, height: 1050))
+        XCTAssertEqual(fake.movedFrames["obs"], CGRect(x: -3240, y: -68, width: 648, height: 525))
+        XCTAssertEqual(fake.movedFrames["fnd"], CGRect(x: -3240, y: 457, width: 648, height: 525))
+        XCTAssertEqual(fake.movedFrames["saf"], CGRect(x: -2592, y: -68, width: 672, height: 1050))
+    }
+
+    func testMinimizedWindowIsPickedUpAndResizedToMatchItsZone() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        var layout = SavedLayout.starterTwoColumn(
+            id: "min-test",
+            name: "Minimized Test",
+            display: fake.displays[0].reference
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian"),
+            toZone: "zone-left",
+            in: &layout
+        )
+        try state.saveLayout(layout)
+
+        // Obsidian's only window is minimized in the Dock (`isMinimized == true`).
+        fake.windows = [
+            DiscoveredWindow(
+                id: "obs-min",
+                processIdentifier: 77,
+                bundleIdentifier: "md.obsidian",
+                appDisplayName: "Obsidian",
+                disambiguationLabel: "Vault (Minimized)",
+                frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+                isFrontmostApp: false,
+                isMinimized: true
+            ),
+        ]
+
+        let report = try XCTUnwrap(state.applyLayoutImmediately(layout))
+        XCTAssertEqual(report.movedOutcomes.count, 1)
+        XCTAssertEqual(fake.movedFrames["obs-min"], CGRect(x: 0, y: 25, width: 756, height: 957))
+    }
+
+    func testMCPDispatcherInspectsTopologyTethersCompanionAndRestoresCheckpoint() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+        let mcp = TidyMCPDispatcher(appState: state)
+
+        let cursorFrame = CGRect(x: 100, y: 100, width: 1200, height: 800)
+        let simFrame = CGRect(x: 200, y: 200, width: 400, height: 800)
+
+        fake.windows = [
+            DiscoveredWindow(
+                id: "cursor-1",
+                processIdentifier: 501,
+                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
+                appDisplayName: "Cursor",
+                disambiguationLabel: "Cursor",
+                frame: cursorFrame,
+                isFrontmostApp: true
+            ),
+            DiscoveredWindow(
+                id: "sim-1",
+                processIdentifier: 502,
+                bundleIdentifier: "com.apple.iphonesimulator",
+                appDisplayName: "Simulator",
+                disambiguationLabel: "iPhone 16 Pro (Minimized)",
+                frame: simFrame,
+                isFrontmostApp: false,
+                isMinimized: true
+            ),
+        ]
+
+        // 1) Inspect live topology
+        let topology = mcp.inspectDesktopTopology()
+        XCTAssertEqual(topology.screens.count, 2)
+        XCTAssertEqual(topology.minimizedAppsInDock, ["Simulator"])
+
+        // 2) Tether Simulator (35% right) beside Cursor (65% left) on Cursor's active monitor
+        let tetherReport = try XCTUnwrap(
+            mcp.tetherCompanionWindow(
+                anchorApp: AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor"),
+                companionApp: AssignedApp(bundleIdentifier: "com.apple.iphonesimulator", displayName: "Simulator"),
+                companionOnRight: true,
+                companionRatio: 0.35
+            )
+        )
+        XCTAssertEqual(tetherReport.movedOutcomes.count, 2)
+        XCTAssertEqual(fake.movedFrames["cursor-1"], CGRect(x: 0, y: 25, width: 983, height: 957))
+        XCTAssertEqual(fake.movedFrames["sim-1"], CGRect(x: 983, y: 25, width: 529, height: 957))
+
+        // 3) Restore checkpoint puts both windows back to their pre-tether frames
+        let restoreReport = try XCTUnwrap(mcp.restoreCheckpoint())
+        XCTAssertEqual(restoreReport.restoredCount, 2)
+        XCTAssertEqual(fake.movedFrames["cursor-1"], cursorFrame)
+        XCTAssertEqual(fake.movedFrames["sim-1"], simFrame)
     }
 }

@@ -496,17 +496,32 @@ final class TidyConfigStore {
         return decoder
     }
 
-    // MARK: - Disk signature for external-edit detection
+    // MARK: - Compact disk signature for external-edit detection (16 bytes/file vs retaining full Data buffers)
+
+    private struct FileStamp: Equatable {
+        var byteCount: Int
+        var fnv1a64: UInt64
+
+        init(data: Data) {
+            self.byteCount = data.count
+            var hash: UInt64 = 14695981039346656037
+            for byte in data {
+                hash ^= UInt64(byte)
+                hash = hash &* 1099511628211
+            }
+            self.fnv1a64 = hash
+        }
+    }
 
     private struct DiskSignature: Equatable {
-        var files: [String: Data]
+        var files: [String: FileStamp]
     }
 
     private func computeDiskSignature() throws -> DiskSignature {
-        var files: [String: Data] = [:]
+        var files: [String: FileStamp] = [:]
         if fileManager.fileExists(atPath: configFileURL.path),
-           let data = try? Data(contentsOf: configFileURL) {
-            files["config.json"] = data
+           let data = try? Data(contentsOf: configFileURL, options: .mappedIfSafe) {
+            files["config.json"] = FileStamp(data: data)
         }
         if let urls = try? fileManager.contentsOfDirectory(
             at: layoutsDirectoryURL,
@@ -514,8 +529,8 @@ final class TidyConfigStore {
             options: [.skipsHiddenFiles]
         ) {
             for url in urls where url.pathExtension.lowercased() == "json" {
-                if let data = try? Data(contentsOf: url) {
-                    files["layouts/\(url.lastPathComponent)"] = data
+                if let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                    files["layouts/\(url.lastPathComponent)"] = FileStamp(data: data)
                 }
             }
         }

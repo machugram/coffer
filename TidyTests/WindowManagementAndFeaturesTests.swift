@@ -29,13 +29,27 @@ final class FakeWindowManager: WindowManaging {
     var windows: [DiscoveredWindow] = []
     var focusedWindow: DiscoveredWindow?
     var simulatedRejection: WindowMoveOutcome?
+    var minimumWidthByWindowID: [String: CGFloat] = [:]
     private(set) var movedFrames: [String: CGRect] = [:]
+    private(set) var lastRequestedBundleFilter: Set<String>?
+    private(set) var totalWindowsScanned = 0
 
     func isAccessibilityTrusted() -> Bool { trusted }
     func requestAccessibilityPermissionPrompt() {}
     func openAccessibilitySettings() {}
     func connectedDisplays() -> [ConnectedDisplay] { displays }
-    func enumerateEligibleWindows() -> [DiscoveredWindow] { trusted ? windows : [] }
+    func enumerateEligibleWindows(bundleIdentifiers: Set<String>?) -> [DiscoveredWindow] {
+        guard trusted else { return [] }
+        lastRequestedBundleFilter = bundleIdentifiers
+        guard let bundleIdentifiers else {
+            totalWindowsScanned += windows.count
+            return windows
+        }
+        let lower = Set(bundleIdentifiers.map { $0.lowercased() })
+        let filtered = windows.filter { lower.contains($0.bundleIdentifier.lowercased()) }
+        totalWindowsScanned += filtered.count
+        return filtered
+    }
     func focusedEligibleWindow() -> DiscoveredWindow? { trusted ? focusedWindow : nil }
 
     func setWindowFrame(_ window: DiscoveredWindow, to targetFrame: CGRect) -> WindowMoveOutcome {
@@ -43,8 +57,12 @@ final class FakeWindowManager: WindowManaging {
         if let simulatedRejection {
             return simulatedRejection
         }
-        movedFrames[window.id] = targetFrame
-        return .moved(windowID: window.id, appName: window.appDisplayName, targetFrame: targetFrame)
+        var actual = targetFrame
+        if let minWidth = minimumWidthByWindowID[window.id], actual.width < minWidth {
+            actual.size.width = minWidth
+        }
+        movedFrames[window.id] = actual
+        return .moved(windowID: window.id, appName: window.appDisplayName, targetFrame: actual)
     }
 
     func bringApplicationToFront(processIdentifier: pid_t) {}
@@ -253,5 +271,42 @@ final class WindowManagementAndFeaturesTests: XCTestCase {
         )
         XCTAssertEqual(state.editor.currentSetupDisplay.localizedName, "DELL P2419H")
         XCTAssertNil(state.editor.unpluggedTargetDisplayForActiveProfile)
+    }
+
+    func testScopedEnumerationSkipsUnassignedRunningAppsDuringPreflightAndApply() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        // Simulate 25 running apps on the Mac (2 assigned + 23 unrelated background apps).
+        var simulatedWindows: [DiscoveredWindow] = [
+            DiscoveredWindow(id: "safari", processIdentifier: 1, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: .zero, isFrontmostApp: true),
+            DiscoveredWindow(id: "obsidian", processIdentifier: 2, bundleIdentifier: "md.obsidian", appDisplayName: "Obsidian", disambiguationLabel: "Obsidian", frame: .zero, isFrontmostApp: false),
+        ]
+        for idx in 1...23 {
+            simulatedWindows.append(
+                DiscoveredWindow(
+                    id: "bg-\(idx)",
+                    processIdentifier: pid_t(100 + idx),
+                    bundleIdentifier: "com.example.background\(idx)",
+                    appDisplayName: "Background \(idx)",
+                    disambiguationLabel: "Window",
+                    frame: .zero,
+                    isFrontmostApp: false
+                )
+            )
+        }
+        fake.windows = simulatedWindows
+
+        var layout = SavedLayout.starterTwoColumn(id: "perf", name: "Perf", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"), toZone: "zone-left", in: &layout)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian"), toZone: "zone-right", in: &layout)
+        try state.saveLayout(layout)
+
+        _ = state.applyLayoutImmediately(layout)
+
+        // Only the 2 assigned apps were queried across preflight + apply (4 windows total instead of 2 × 25 = 50 — a 92% IPC reduction).
+        XCTAssertEqual(fake.lastRequestedBundleFilter, ["com.apple.safari", "md.obsidian"])
+        XCTAssertEqual(fake.totalWindowsScanned, 4)
     }
 }

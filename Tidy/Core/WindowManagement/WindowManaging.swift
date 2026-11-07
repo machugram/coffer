@@ -29,6 +29,7 @@ struct DiscoveredWindow: Equatable, Hashable, Identifiable, Sendable {
     /// Frame in Accessibility global coordinates (top-left origin).
     var frame: CGRect
     var isFrontmostApp: Bool
+    var isMinimized: Bool = false
 }
 
 /// Typed per-window outcomes (BUILD_PLAN architecture guidance).
@@ -161,16 +162,28 @@ protocol WindowManaging {
     func requestAccessibilityPermissionPrompt()
     func openAccessibilitySettings()
     func connectedDisplays() -> [ConnectedDisplay]
-    func enumerateEligibleWindows() -> [DiscoveredWindow]
+    func enumerateEligibleWindows(bundleIdentifiers: Set<String>?) -> [DiscoveredWindow]
     func focusedEligibleWindow() -> DiscoveredWindow?
     func setWindowFrame(_ window: DiscoveredWindow, to targetFrame: CGRect) -> WindowMoveOutcome
     func bringApplicationToFront(processIdentifier: pid_t)
+}
+
+extension WindowManaging {
+    func enumerateEligibleWindows() -> [DiscoveredWindow] {
+        enumerateEligibleWindows(bundleIdentifiers: nil)
+    }
 }
 
 /// Live macOS Accessibility + `NSScreen` + `CGWindowList` implementation.
 /// Performs discovery strictly on demand (never polls on a timer).
 @MainActor
 final class AccessibilityWindowAdapter: WindowManaging {
+    /// Minimum size for a controllable application window (filters out 30–90px full-screen menu/toolbar companion bars).
+    private static let minimumControllableWindowWidth: CGFloat = 160
+    private static let minimumControllableWindowHeight: CGFloat = 140
+    /// Short per-element Mach IPC timeout (200ms vs macOS default 6.0s) so an unresponsive app never stalls Tidy.
+    private static let axMessagingTimeoutSeconds: Float = 0.20
+
     /// Remembers the frontmost external app (not Tidy itself) so menu-bar quick placements act on the window the user was just using.
     private(set) var lastActiveExternalPID: pid_t?
     private var workspaceObserver: NSObjectProtocol?
@@ -277,38 +290,33 @@ final class AccessibilityWindowAdapter: WindowManaging {
         }
     }
 
-    func enumerateEligibleWindows() -> [DiscoveredWindow] {
+    func enumerateEligibleWindows(bundleIdentifiers: Set<String>? = nil) -> [DiscoveredWindow] {
         guard isAccessibilityTrusted() else { return [] }
 
+        let normalizedFilter: Set<String>? = bundleIdentifiers.map { Set($0.map { $0.lowercased() }) }
+        let onScreenRectsByPID = Self.onScreenWindowBoundsByPID()
         var results: [DiscoveredWindow] = []
-        let runningApps = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular &&
-            !$0.isHidden &&
-            $0.bundleIdentifier != Bundle.main.bundleIdentifier
+        let runningApps = NSWorkspace.shared.runningApplications.filter { app in
+            guard app.activationPolicy == .regular,
+                  let bundleID = app.bundleIdentifier,
+                  bundleID != Bundle.main.bundleIdentifier else {
+                return false
+            }
+            if let normalizedFilter {
+                return normalizedFilter.contains(bundleID.lowercased())
+            }
+            return true
         }
 
         for app in runningApps {
             guard let bundleID = app.bundleIdentifier else { continue }
             let appName = app.localizedName ?? bundleID
             let appElement = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(appElement, Self.axMessagingTimeoutSeconds)
+            let axWindows = collectCandidateAXWindows(for: appElement)
+            let onScreenRects = onScreenRectsByPID[app.processIdentifier] ?? []
 
-            var windowsValue: CFTypeRef?
-            let status = AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsValue)
-            var axWindows = (status == .success ? (windowsValue as? [AXUIElement]) : nil) ?? []
-
-            // Also include focused/main window if the app didn't return it in `kAXWindowsAttribute`.
-            for attr in [kAXFocusedWindowAttribute as CFString, kAXMainWindowAttribute as CFString] {
-                var ref: CFTypeRef?
-                if AXUIElementCopyAttributeValue(appElement, attr, &ref) == .success,
-                   let ref,
-                   CFGetTypeID(ref) == AXUIElementGetTypeID() {
-                    let elem = ref as! AXUIElement
-                    if !axWindows.contains(where: { CFEqual($0, elem) }) {
-                        axWindows.insert(elem, at: 0)
-                    }
-                }
-            }
-
+            var appDiscovered: [DiscoveredWindow] = []
             for (index, axWindow) in axWindows.enumerated() {
                 guard let discovered = makeDiscoveredWindow(
                     from: axWindow,
@@ -319,8 +327,29 @@ final class AccessibilityWindowAdapter: WindowManaging {
                 ) else {
                     continue
                 }
-                results.append(discovered)
+                appDiscovered.append(discovered)
             }
+
+            // If CGWindowList reports on-screen windows for this PID, filter out off-screen ghost windows (e.g. Obsidian's hidden 500×500 background window)
+            // while ALWAYS keeping genuinely minimized windows (`win.isMinimized`) or windows of a hidden app (`app.isHidden`) so Tidy can unminimize/unhide them into their zone.
+            if !onScreenRects.isEmpty && !app.isHidden {
+                let validWindows = appDiscovered.filter { win in
+                    if win.isMinimized {
+                        return true
+                    }
+                    return onScreenRects.contains { cgRect in
+                        abs(cgRect.minX - win.frame.minX) <= 25 &&
+                        abs(cgRect.minY - win.frame.minY) <= 25 &&
+                        abs(cgRect.width - win.frame.width) <= 25 &&
+                        abs(cgRect.height - win.frame.height) <= 25
+                    }
+                }
+                if !validWindows.isEmpty {
+                    appDiscovered = validWindows
+                }
+            }
+
+            results.append(contentsOf: appDiscovered)
         }
         return results
     }
@@ -345,38 +374,18 @@ final class AccessibilityWindowAdapter: WindowManaging {
                   let bundleID = app.bundleIdentifier else { continue }
             let appName = app.localizedName ?? bundleID
             let appElement = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(appElement, Self.axMessagingTimeoutSeconds)
+            let axWindows = collectCandidateAXWindows(for: appElement)
 
-            for attr in [kAXFocusedWindowAttribute as CFString, kAXMainWindowAttribute as CFString] {
-                var focusedRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(appElement, attr, &focusedRef) == .success,
-                   let focusedRef,
-                   CFGetTypeID(focusedRef) == AXUIElementGetTypeID() {
-                    let axWindow = focusedRef as! AXUIElement
-                    if let discovered = makeDiscoveredWindow(
-                        from: axWindow,
-                        index: 0,
-                        app: app,
-                        bundleID: bundleID,
-                        appName: appName
-                    ) {
-                        return discovered
-                    }
-                }
-            }
-
-            var windowsValue: CFTypeRef?
-            if AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsValue) == .success,
-               let axWindows = windowsValue as? [AXUIElement] {
-                for (idx, axWin) in axWindows.enumerated() {
-                    if let discovered = makeDiscoveredWindow(
-                        from: axWin,
-                        index: idx,
-                        app: app,
-                        bundleID: bundleID,
-                        appName: appName
-                    ) {
-                        return discovered
-                    }
+            for (idx, axWin) in axWindows.enumerated() {
+                if let discovered = makeDiscoveredWindow(
+                    from: axWin,
+                    index: idx,
+                    app: app,
+                    bundleID: bundleID,
+                    appName: appName
+                ) {
+                    return discovered
                 }
             }
         }
@@ -390,32 +399,15 @@ final class AccessibilityWindowAdapter: WindowManaging {
         }
 
         let appElement = AXUIElementCreateApplication(window.processIdentifier)
-
-        // Enable `AXEnhancedUserInterface` briefly if needed for Electron/Chromium apps.
-        var candidateElements: [AXUIElement] = []
-        var windowsValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsValue) == .success,
-           let axWindows = windowsValue as? [AXUIElement] {
-            candidateElements.append(contentsOf: axWindows)
-        }
-        for attr in [kAXFocusedWindowAttribute as CFString, kAXMainWindowAttribute as CFString] {
-            var ref: CFTypeRef?
-            if AXUIElementCopyAttributeValue(appElement, attr, &ref) == .success,
-               let ref,
-               CFGetTypeID(ref) == AXUIElementGetTypeID() {
-                let elem = ref as! AXUIElement
-                if !candidateElements.contains(where: { CFEqual($0, elem) }) {
-                    candidateElements.insert(elem, at: 0)
-                }
-            }
-        }
+        AXUIElementSetMessagingTimeout(appElement, Self.axMessagingTimeoutSeconds)
+        let candidateElements = collectCandidateAXWindows(for: appElement)
 
         guard !candidateElements.isEmpty else {
             return .noEligibleWindow(bundleIdentifier: window.bundleIdentifier, appName: window.appDisplayName)
         }
 
-        let matchedAXWindow: AXUIElement = candidateElements.enumerated().first { index, element in
-            guard let candidate = makeDiscoveredWindow(
+        let eligiblePairs: [(element: AXUIElement, discovered: DiscoveredWindow)] = candidateElements.enumerated().compactMap { index, element in
+            guard let discovered = makeDiscoveredWindow(
                 from: element,
                 index: index,
                 processIdentifier: window.processIdentifier,
@@ -423,63 +415,70 @@ final class AccessibilityWindowAdapter: WindowManaging {
                 appName: window.appDisplayName,
                 isFrontmost: window.isFrontmostApp
             ) else {
-                return false
+                return nil
             }
-            return candidate.id == window.id
-        }?.element ?? candidateElements[0]
-
-        // Exit native full-screen if the window is currently full-screen so position/size changes take effect.
-        var fullScreenRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(matchedAXWindow, "AXFullScreen" as CFString, &fullScreenRef) == .success,
-           let isFull = fullScreenRef as? Bool,
-           isFull {
-            _ = AXUIElementSetAttributeValue(matchedAXWindow, "AXFullScreen" as CFString, kCFBooleanFalse)
+            return (element, discovered)
         }
 
-        var origin = CGPoint(x: targetFrame.origin.x, y: targetFrame.origin.y)
-        var size = CGSize(width: targetFrame.width, height: targetFrame.height)
-
-        guard let positionValue = AXValueCreate(.cgPoint, &origin),
-              let sizeValue = AXValueCreate(.cgSize, &size) else {
-            return .positionRejected(appName: window.appDisplayName)
+        guard let matchedPair = eligiblePairs.first(where: { $0.discovered.id == window.id })
+                ?? eligiblePairs.min(by: {
+                    hypot($0.discovered.frame.minX - window.frame.minX, $0.discovered.frame.minY - window.frame.minY) <
+                    hypot($1.discovered.frame.minX - window.frame.minX, $1.discovered.frame.minY - window.frame.minY)
+                })
+                ?? eligiblePairs.max(by: {
+                    $0.discovered.frame.width * $0.discovered.frame.height <
+                    $1.discovered.frame.width * $1.discovered.frame.height
+                }) else {
+            return .noEligibleWindow(bundleIdentifier: window.bundleIdentifier, appName: window.appDisplayName)
         }
 
-        // Check whether size is settable (e.g. iOS Simulator has fixed-size device windows that can move but not arbitrarily resize).
-        var isSizeSettable: DarwinBoolean = true
-        _ = AXUIElementIsAttributeSettable(matchedAXWindow, kAXSizeAttribute as CFString, &isSizeSettable)
+        let matchedAXWindow = matchedPair.element
 
-        // Setting position → size → position handles cross-display scale transitions cleanly on macOS.
-        let posErr1 = AXUIElementSetAttributeValue(matchedAXWindow, kAXPositionAttribute as CFString, positionValue)
-        let sizeErr = AXUIElementSetAttributeValue(matchedAXWindow, kAXSizeAttribute as CFString, sizeValue)
-        let posErr2 = AXUIElementSetAttributeValue(matchedAXWindow, kAXPositionAttribute as CFString, positionValue)
-
-        let positionMoved = (posErr1 == .success || posErr2 == .success)
-
-        // If the window moved into the zone, treat fixed-aspect-ratio/non-resizable windows (like Simulator) as a successful placement centered/anchored in the zone.
-        if !positionMoved {
-            return .positionRejected(appName: window.appDisplayName)
+        // Unhide the app if it was hidden with ⌘H.
+        if let runningApp = NSRunningApplication(processIdentifier: window.processIdentifier),
+           runningApp.isHidden {
+            runningApp.unhide()
         }
-        if sizeErr != .success && isSizeSettable.boolValue {
-            // Even when `isSizeSettable` reports true, some windows clamp to min/max size while still moving; check actual frame.
-            var newPosRef: CFTypeRef?
-            var newSizeRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(matchedAXWindow, kAXPositionAttribute as CFString, &newPosRef) == .success,
-               AXUIElementCopyAttributeValue(matchedAXWindow, kAXSizeAttribute as CFString, &newSizeRef) == .success,
-               let newPosRef, let newSizeRef {
-                var actualPt = CGPoint.zero
-                var actualSz = CGSize.zero
-                AXValueGetValue(newPosRef as! AXValue, .cgPoint, &actualPt)
-                AXValueGetValue(newSizeRef as! AXValue, .cgSize, &actualSz)
-                return .moved(
-                    windowID: window.id,
-                    appName: window.appDisplayName,
-                    targetFrame: CGRect(origin: actualPt, size: actualSz)
-                )
+
+        // Unminimize from the Dock if the window was minimized (`kAXMinimizedAttribute == true`).
+        let wasMinimized = unminimizeIfNeeded(matchedAXWindow, processIdentifier: window.processIdentifier)
+        let wasFullScreen = exitNativeFullScreenIfNeeded(matchedAXWindow)
+        let needsDelayedAnimationPass = wasMinimized || wasFullScreen
+
+        if needsDelayedAnimationPass {
+            let delays = wasMinimized ? [0.20, 0.45, 0.75, 1.05] : [0.45, 0.85, 1.25]
+            for delay in delays {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    _ = Self.applyFrameCrossDisplaySafe(to: matchedAXWindow, targetFrame: targetFrame, appName: window.appDisplayName, windowID: window.id)
+                }
             }
-            return .sizeRejected(appName: window.appDisplayName)
         }
 
-        return .moved(windowID: window.id, appName: window.appDisplayName, targetFrame: targetFrame)
+        let outcome = Self.applyFrameCrossDisplaySafe(
+            to: matchedAXWindow,
+            targetFrame: targetFrame,
+            appName: window.appDisplayName,
+            treatFullScreenTransitionAsMoved: needsDelayedAnimationPass,
+            windowID: window.id
+        )
+
+        // Schedule a lightweight settle pass (+75ms) for Electron/WebKit apps (e.g. Obsidian, Cursor, Safari)
+        // whose internal runloop may coalesce rapid position+size changes.
+        if !wasFullScreen {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 75_000_000)
+                if let current = Self.readAXFrame(of: matchedAXWindow),
+                   (abs(current.minX - targetFrame.minX) > 2 ||
+                    abs(current.minY - targetFrame.minY) > 2 ||
+                    abs(current.width - targetFrame.width) > 2 ||
+                    abs(current.height - targetFrame.height) > 2) {
+                    _ = Self.applyFrameCrossDisplaySafe(to: matchedAXWindow, targetFrame: targetFrame, appName: window.appDisplayName, windowID: window.id)
+                }
+            }
+        }
+
+        return outcome
     }
 
     func bringApplicationToFront(processIdentifier: pid_t) {
@@ -489,6 +488,164 @@ final class AccessibilityWindowAdapter: WindowManaging {
     }
 
     // MARK: - Private AX & CGWindow helpers
+
+    /// Returns on-screen layer-0 window bounds keyed by owner PID so off-screen ghost windows (e.g. Electron background windows) can be ignored.
+    private static func onScreenWindowBoundsByPID() -> [pid_t: [CGRect]] {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return [:]
+        }
+        var result: [pid_t: [CGRect]] = [:]
+        for entry in infoList {
+            guard let layer = entry[kCGWindowLayer as String] as? Int,
+                  layer == 0,
+                  let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary else {
+                continue
+            }
+            var rect = CGRect.zero
+            if CGRectMakeWithDictionaryRepresentation(boundsDict, &rect),
+               rect.width >= minimumControllableWindowWidth,
+               rect.height >= minimumControllableWindowHeight {
+                result[pid, default: []].append(rect)
+            }
+        }
+        return result
+    }
+
+    /// Collects candidate AXWindows in a deterministic order shared by both enumeration and `setWindowFrame`.
+    private func collectCandidateAXWindows(for appElement: AXUIElement) -> [AXUIElement] {
+        var list: [AXUIElement] = []
+        var windowsValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsValue) == .success,
+           let axWindows = windowsValue as? [AXUIElement] {
+            for elem in axWindows where !list.contains(where: { CFEqual($0, elem) }) {
+                list.append(elem)
+            }
+        }
+
+        for attr in [kAXFocusedWindowAttribute as CFString, kAXMainWindowAttribute as CFString] {
+            var ref: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElement, attr, &ref) == .success,
+               let ref,
+               CFGetTypeID(ref) == AXUIElementGetTypeID() {
+                let elem = ref as! AXUIElement
+                if !list.contains(where: { CFEqual($0, elem) }) {
+                    list.append(elem)
+                }
+            }
+        }
+        return list
+    }
+
+    private func unminimizeIfNeeded(_ axWindow: AXUIElement, processIdentifier: pid_t) -> Bool {
+        var minimizedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axWindow, kAXMinimizedAttribute as CFString, &minimizedRef) == .success,
+              let minimized = minimizedRef as? Bool,
+              minimized else {
+            return false
+        }
+        if let app = NSRunningApplication(processIdentifier: processIdentifier) {
+            app.unhide()
+            app.activate(options: [.activateAllWindows])
+        }
+        _ = AXUIElementSetAttributeValue(axWindow, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        _ = AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
+        return true
+    }
+
+    private func exitNativeFullScreenIfNeeded(_ axWindow: AXUIElement) -> Bool {
+        var isFull = false
+        var fullScreenRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axWindow, "AXFullScreen" as CFString, &fullScreenRef) == .success,
+           let flag = fullScreenRef as? Bool,
+           flag {
+            isFull = true
+        } else {
+            var subroleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(axWindow, kAXSubroleAttribute as CFString, &subroleRef) == .success,
+               let subrole = subroleRef as? String,
+               subrole == "AXFullScreenWindow" {
+                isFull = true
+            }
+        }
+
+        guard isFull else { return false }
+
+        let setErr = AXUIElementSetAttributeValue(axWindow, "AXFullScreen" as CFString, kCFBooleanFalse)
+        if setErr != .success {
+            var buttonRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(axWindow, kAXFullScreenButtonAttribute as CFString, &buttonRef) == .success,
+               let buttonRef,
+               CFGetTypeID(buttonRef) == AXUIElementGetTypeID() {
+                _ = AXUIElementPerformAction(buttonRef as! AXUIElement, kAXPressAction as CFString)
+            }
+        }
+        return true
+    }
+
+    /// Moves and resizes `axWindow` to `targetFrame`, reading back the actual resulting frame so callers know if the window clamped to a minimum width/height.
+    @discardableResult
+    private static func applyFrameCrossDisplaySafe(
+        to axWindow: AXUIElement,
+        targetFrame: CGRect,
+        appName: String,
+        treatFullScreenTransitionAsMoved: Bool = false,
+        windowID: String = ""
+    ) -> WindowMoveOutcome {
+        var origin = CGPoint(x: targetFrame.origin.x, y: targetFrame.origin.y)
+        var size = CGSize(width: targetFrame.width, height: targetFrame.height)
+
+        guard let positionValue = AXValueCreate(.cgPoint, &origin),
+              let sizeValue = AXValueCreate(.cgSize, &size) else {
+            return .positionRejected(appName: appName)
+        }
+
+        var isSizeSettable: DarwinBoolean = true
+        _ = AXUIElementIsAttributeSettable(axWindow, kAXSizeAttribute as CFString, &isSizeSettable)
+
+        // 1) Move to target position first, 2) resize to target size, 3) re-apply position, 4) re-apply size.
+        // Doing pos -> size -> pos -> size handles both Electron apps (Obsidian) and cross-monitor Safari moves cleanly.
+        let posErr1 = AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, positionValue)
+        let sizeErr1 = AXUIElementSetAttributeValue(axWindow, kAXSizeAttribute as CFString, sizeValue)
+        let posErr2 = AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, positionValue)
+        let sizeErr2 = AXUIElementSetAttributeValue(axWindow, kAXSizeAttribute as CFString, sizeValue)
+
+        let positionMoved = (posErr1 == .success || posErr2 == .success || treatFullScreenTransitionAsMoved)
+        if !positionMoved {
+            return .positionRejected(appName: appName)
+        }
+
+        if let actualFrame = readAXFrame(of: axWindow) {
+            return .moved(
+                windowID: windowID,
+                appName: appName,
+                targetFrame: actualFrame
+            )
+        }
+
+        if sizeErr1 != .success && sizeErr2 != .success && isSizeSettable.boolValue && !treatFullScreenTransitionAsMoved {
+            return .sizeRejected(appName: appName)
+        }
+
+        return .moved(windowID: windowID, appName: appName, targetFrame: targetFrame)
+    }
+
+    private static func readAXFrame(of axWindow: AXUIElement) -> CGRect? {
+        var newPosRef: CFTypeRef?
+        var newSizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axWindow, kAXPositionAttribute as CFString, &newPosRef) == .success,
+              AXUIElementCopyAttributeValue(axWindow, kAXSizeAttribute as CFString, &newSizeRef) == .success,
+              let newPosRef, let newSizeRef,
+              CFGetTypeID(newPosRef) == AXValueGetTypeID(),
+              CFGetTypeID(newSizeRef) == AXValueGetTypeID() else {
+            return nil
+        }
+        var actualPt = CGPoint.zero
+        var actualSz = CGSize.zero
+        AXValueGetValue(newPosRef as! AXValue, .cgPoint, &actualPt)
+        AXValueGetValue(newSizeRef as! AXValue, .cgSize, &actualSz)
+        return CGRect(origin: actualPt, size: actualSz)
+    }
 
     /// Finds the topmost visible normal window's owner PID on screen (excluding Tidy itself).
     private static func topmostOnScreenApplicationPID() -> pid_t? {
@@ -536,15 +693,13 @@ final class AccessibilityWindowAdapter: WindowManaging {
         appName: String,
         isFrontmost: Bool
     ) -> DiscoveredWindow? {
+        var isMinimized = false
         var minimizedRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(axWindow, kAXMinimizedAttribute as CFString, &minimizedRef) == .success,
-           let minimized = minimizedRef as? Bool,
-           minimized {
-            return nil
+           let minimized = minimizedRef as? Bool {
+            isMinimized = minimized
         }
 
-        // Accept standard windows as well as app windows that omit or customize subrole (e.g. Simulator / Electron / custom toolbars),
-        // rejecting only floating palettes, system dialogs, or tiny helper popovers.
         var roleRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(axWindow, kAXRoleAttribute as CFString, &roleRef) == .success,
            let role = roleRef as? String,
@@ -552,24 +707,46 @@ final class AccessibilityWindowAdapter: WindowManaging {
             return nil
         }
 
-        var posRef: CFTypeRef?
-        var sizeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axWindow, kAXPositionAttribute as CFString, &posRef) == .success,
-              AXUIElementCopyAttributeValue(axWindow, kAXSizeAttribute as CFString, &sizeRef) == .success,
-              let posRef,
-              let sizeRef,
-              CFGetTypeID(posRef) == AXValueGetTypeID(),
-              CFGetTypeID(sizeRef) == AXValueGetTypeID() else {
-            return nil
+        // Only reject system dialogs and floating palettes; never reject "AXUnknown" because Electron apps (Obsidian, Cursor, VS Code) use custom titlebars with AXUnknown subrole.
+        var subroleRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axWindow, kAXSubroleAttribute as CFString, &subroleRef) == .success,
+           let subrole = subroleRef as? String {
+            let disallowedSubroles: Set<String> = [
+                kAXSystemDialogSubrole as String,
+                kAXFloatingWindowSubrole as String,
+            ]
+            if disallowedSubroles.contains(subrole) {
+                return nil
+            }
         }
 
-        var point = CGPoint.zero
-        var size = CGSize.zero
-        AXValueGetValue(posRef as! AXValue, .cgPoint, &point)
-        AXValueGetValue(sizeRef as! AXValue, .cgSize, &size)
+        var point = CGPoint(x: 0, y: 0)
+        var size = CGSize(width: 800, height: 600)
 
-        guard size.width >= 120, size.height >= 90 else {
-            return nil
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        let hasPos = AXUIElementCopyAttributeValue(axWindow, kAXPositionAttribute as CFString, &posRef) == .success
+            && posRef != nil
+            && CFGetTypeID(posRef!) == AXValueGetTypeID()
+        let hasSize = AXUIElementCopyAttributeValue(axWindow, kAXSizeAttribute as CFString, &sizeRef) == .success
+            && sizeRef != nil
+            && CFGetTypeID(sizeRef!) == AXValueGetTypeID()
+
+        if hasPos {
+            AXValueGetValue(posRef as! AXValue, .cgPoint, &point)
+        }
+        if hasSize {
+            AXValueGetValue(sizeRef as! AXValue, .cgSize, &size)
+        }
+
+        // For non-minimized windows, require valid position/size and at least 160×140 so 30–90px full-screen toolbar bars are ignored.
+        // Minimized windows in the Dock are always eligible so Tidy can unminimize and resize them to their target zone.
+        if !isMinimized {
+            guard hasPos, hasSize,
+                  size.width >= Self.minimumControllableWindowWidth,
+                  size.height >= Self.minimumControllableWindowHeight else {
+                return nil
+            }
         }
 
         var titleRef: CFTypeRef?
@@ -583,8 +760,8 @@ final class AccessibilityWindowAdapter: WindowManaging {
         }()
 
         let frame = CGRect(origin: point, size: size)
-        let id = "\(processIdentifier)-\(index)"
-        let sizeSummary = "\(Int(size.width))×\(Int(size.height))"
+        let id = "\(processIdentifier)-\(index)-\(Int(size.width))x\(Int(size.height))"
+        let sizeSummary = "\(Int(size.width))×\(Int(size.height))" + (isMinimized ? ", Minimized" : "")
         let label = titleString.map { "\($0) (\(sizeSummary))" } ?? "Window \(index + 1) (\(sizeSummary))"
 
         return DiscoveredWindow(
@@ -594,7 +771,8 @@ final class AccessibilityWindowAdapter: WindowManaging {
             appDisplayName: appName,
             disambiguationLabel: label,
             frame: frame,
-            isFrontmostApp: isFrontmost
+            isFrontmostApp: isFrontmost,
+            isMinimized: isMinimized
         )
     }
 }
