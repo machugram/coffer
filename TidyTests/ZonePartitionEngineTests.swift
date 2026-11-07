@@ -68,4 +68,27 @@ final class ZonePartitionEngineTests: XCTestCase {
         XCTAssertEqual(rightRect, CGRect(x: 505, y: 10, width: 485, height: 780))
         XCTAssertEqual(rightRect.minX - leftRect.maxX, 10)
     }
+
+    func testSwapAndRotateZoneAssignmentsClockwise() throws {
+        var layout = SavedLayout.starterThreeZone()
+        let safari = AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari")
+        let cursor = AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor")
+        let terminal = AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal")
+
+        ZonePartitionEngine.assignApp(safari, toZone: "zone-main", in: &layout)
+        ZonePartitionEngine.assignApp(cursor, toZone: "zone-top-right", in: &layout)
+        ZonePartitionEngine.assignApp(terminal, toZone: "zone-bottom-right", in: &layout)
+
+        // Swap Main and Top Right
+        ZonePartitionEngine.swapAssignments(firstZoneID: "zone-main", secondZoneID: "zone-top-right", in: &layout)
+        XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-main", in: layout), cursor)
+        XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-top-right", in: layout), safari)
+
+        // Rotate clockwise: Main (Cursor) -> Top Right (Cursor), Top Right (Safari) -> Bottom Right (Safari), Bottom Right (Terminal) -> Main (Terminal)
+        XCTAssertTrue(ZonePartitionEngine.rotateAssignmentsClockwise(in: &layout))
+        XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-main", in: layout), terminal)
+        XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-top-right", in: layout), cursor)
+        XCTAssertEqual(ZonePartitionEngine.assignedApp(forZone: "zone-bottom-right", in: layout), safari)
+        XCTAssertNoThrow(try LayoutValidator.validate(layout))
+    }
 }

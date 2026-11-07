@@ -272,6 +272,22 @@ struct QuickActionsPopover: View {
                         )
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    appState.rotateActiveLayoutAndApply()
+                    dismiss()
+                } label: {
+                    Label("Rotate", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.primary.opacity(0.05))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Rotate apps clockwise across zones in the active layout and apply")
             }
 
             Button {

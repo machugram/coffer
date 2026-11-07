@@ -544,6 +544,14 @@ final class AppState {
         return report
     }
 
+    /// Rotates app assignments clockwise across the current layout's zones and immediately applies the rotated workspace.
+    @discardableResult
+    func rotateActiveLayoutAndApply() -> LayoutApplyExecutionReport? {
+        editor.rotateZoneAppsClockwise()
+        _ = saveCurrentDraft()
+        return applyLayoutImmediately(editor.draft)
+    }
+
     // MARK: - Capture from screen
 
     func captureCurrentScreenIntoDraft() {

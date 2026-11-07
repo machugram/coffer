@@ -558,7 +558,7 @@ struct LayoutEditorView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Color.white.opacity(0.18)))
-                    } else if let assignedApp {
+                    } else                     if let assignedApp {
                         HStack(spacing: 6) {
                             if let icon = AppIconProvider.shared.icon(forBundleIdentifier: assignedApp.bundleIdentifier) {
                                 Image(nsImage: icon)
@@ -578,6 +578,7 @@ struct LayoutEditorView: View {
                             Capsule(style: .continuous)
                                 .fill(Color.accentColor.opacity(0.22))
                         )
+                        .draggable(assignedApp.bundleIdentifier)
                     } else {
                         Text(isSelected ? "Click an app below or drop here" : "Unassigned zone")
                             .font(.caption2)
@@ -780,6 +781,15 @@ struct LayoutEditorView: View {
                     .controlSize(.small)
                     .help("Cover this zone with a dark privacy/focus shield when Screen Blocking is active")
                 }
+
+                Button {
+                    editor.rotateZoneAppsClockwise()
+                } label: {
+                    Label("Rotate Apps", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .controlSize(.small)
+                .disabled(editor.draft.assignments.isEmpty || editor.draft.zones.count < 2)
+                .help("Rotate assigned apps clockwise across zones (or drag one zone's app pill onto another zone to swap)")
 
                 Spacer()
 

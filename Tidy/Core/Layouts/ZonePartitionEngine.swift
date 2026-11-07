@@ -510,6 +510,56 @@ enum ZonePartitionEngine {
         return layout.zones.first(where: { $0.id == zoneID })
     }
 
+    /// Swaps the app assignments of `firstZoneID` and `secondZoneID` (preserving the 1-app-per-zone invariant).
+    static func swapAssignments(
+        firstZoneID: String,
+        secondZoneID: String,
+        in layout: inout SavedLayout
+    ) {
+        guard firstZoneID != secondZoneID,
+              layout.zones.contains(where: { $0.id == firstZoneID }),
+              layout.zones.contains(where: { $0.id == secondZoneID }) else {
+            return
+        }
+        let firstApp = assignedApp(forZone: firstZoneID, in: layout)
+        let secondApp = assignedApp(forZone: secondZoneID, in: layout)
+
+        layout.assignments.removeAll { $0.zoneID == firstZoneID || $0.zoneID == secondZoneID }
+        if let firstApp {
+            layout.assignments.append(AppAssignment(zoneID: secondZoneID, app: firstApp))
+        }
+        if let secondApp {
+            layout.assignments.append(AppAssignment(zoneID: firstZoneID, app: secondApp))
+        }
+    }
+
+    /// Rotates assigned apps one step forward through non-blocked zones (ordered by `order`), cycling the last zone's app to the first zone.
+    @discardableResult
+    static func rotateAssignmentsClockwise(in layout: inout SavedLayout) -> Bool {
+        let eligibleZones = layout.zones
+            .filter { !$0.isScreenBlocked }
+            .sorted { $0.order < $1.order }
+        guard eligibleZones.count >= 2, !layout.assignments.isEmpty else {
+            return false
+        }
+
+        let currentApps: [AssignedApp?] = eligibleZones.map { assignedApp(forZone: $0.id, in: layout) }
+        guard currentApps.contains(where: { $0 != nil }) else {
+            return false
+        }
+
+        let eligibleIDs = Set(eligibleZones.map(\.id))
+        layout.assignments.removeAll { eligibleIDs.contains($0.zoneID) }
+
+        for (idx, zone) in eligibleZones.enumerated() {
+            let sourceIdx = (idx - 1 + eligibleZones.count) % eligibleZones.count
+            if let app = currentApps[sourceIdx] {
+                layout.assignments.append(AppAssignment(zoneID: zone.id, app: app))
+            }
+        }
+        return true
+    }
+
     // MARK: - Private helpers
 
     private static func nextZoneID(existing: [LayoutZone]) -> String {

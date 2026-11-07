@@ -329,10 +329,32 @@ final class LayoutEditorViewModel {
         let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
+        // If the dropped app was already assigned to another zone and `zoneID` also holds an app, swap them cleanly!
+        if let sourceZone = ZonePartitionEngine.assignedZone(forApp: trimmed, in: draft),
+           sourceZone.id != zoneID,
+           ZonePartitionEngine.assignedApp(forZone: zoneID, in: draft) != nil {
+            ZonePartitionEngine.swapAssignments(firstZoneID: sourceZone.id, secondZoneID: zoneID, in: &draft)
+            selectedZoneID = zoneID
+            draft.updatedAt = Date()
+            statusBanner = "Swapped apps between '\(sourceZone.label)' and '\(draft.zones.first(where: { $0.id == zoneID })?.label ?? zoneID)'"
+            errorBanner = nil
+            return true
+        }
+
         let app = trayApps.first(where: { $0.bundleIdentifier.caseInsensitiveCompare(trimmed) == .orderedSame })
             ?? AssignedApp(bundleIdentifier: trimmed, displayName: trimmed)
         assignApp(app, toZone: zoneID)
         return true
+    }
+
+    func rotateZoneAppsClockwise() {
+        if ZonePartitionEngine.rotateAssignmentsClockwise(in: &draft) {
+            draft.updatedAt = Date()
+            statusBanner = "Rotated app assignments clockwise across zones"
+            errorBanner = nil
+        } else {
+            errorBanner = "Assign at least one app across 2 or more zones to rotate."
+        }
     }
 
     func clearAssignmentInSelectedZone() {
