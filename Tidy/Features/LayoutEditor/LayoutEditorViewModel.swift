@@ -29,7 +29,32 @@ final class LayoutEditorViewModel {
     }
 
     var currentSetupDisplay: DisplayReference {
-        draft.resolvedTargetDisplay(for: activeSetupProfile)
+        let desired = draft.resolvedTargetDisplay(for: activeSetupProfile)
+        if let exact = availableDisplays.first(where: { $0 == desired }) {
+            return exact
+        }
+        if let uuid = desired.displayUUID, !uuid.isEmpty,
+           let byUUID = availableDisplays.first(where: { $0.displayUUID == uuid }) {
+            return byUUID
+        }
+        if let fallback = draft.resolvedRememberedFallback(for: activeSetupProfile),
+           let matchedFallback = availableDisplays.first(where: {
+               $0 == fallback || ($0.displayUUID != nil && $0.displayUUID == fallback.displayUUID)
+           }) {
+            return matchedFallback
+        }
+        return availableDisplays.first ?? desired
+    }
+
+    var unpluggedTargetDisplayForActiveProfile: DisplayReference? {
+        let desired = draft.resolvedTargetDisplay(for: activeSetupProfile)
+        let isConnected = availableDisplays.contains { candidate in
+            if let u1 = candidate.displayUUID, let u2 = desired.displayUUID, !u1.isEmpty, !u2.isEmpty {
+                return u1 == u2
+            }
+            return candidate == desired
+        }
+        return isConnected ? nil : desired
     }
 
     var selectedZone: LayoutZone? {
@@ -82,7 +107,7 @@ final class LayoutEditorViewModel {
         self.availableDisplays = displays
         let discovered = initialTrayApps ?? Self.discoverOnDemandApps()
         self.trayApps = Self.mergeTrayApps(discovered, withAssignmentsIn: initialLayout)
-        ensureDisplayChoicesIncludeLayout(initialLayout)
+        syncDraftDisplayNamesWithConnected()
     }
 
     // MARK: - Loading / Switching layouts
@@ -91,7 +116,7 @@ final class LayoutEditorViewModel {
         draft = layout
         savedBaseline = layout
         selectedZoneID = layout.zones.first?.id
-        ensureDisplayChoicesIncludeLayout(layout)
+        syncDraftDisplayNamesWithConnected()
         trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: layout)
         errorBanner = nil
         statusBanner = nil
@@ -101,31 +126,43 @@ final class LayoutEditorViewModel {
     func loadCapturedDraft(_ captured: SavedLayout) {
         draft = captured
         selectedZoneID = captured.zones.first?.id
-        ensureDisplayChoicesIncludeLayout(captured)
+        syncDraftDisplayNamesWithConnected()
         trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: captured)
         errorBanner = nil
         statusBanner = "Captured \(captured.assignments.count) window(s) into an editable draft — review and Save."
     }
 
+    /// Replaces `availableDisplays` with the currently connected hardware screens (no stale/unplugged ghosts or fake mocks).
     func updateAvailableDisplays(_ connected: [DisplayReference]) {
-        var merged: [DisplayReference] = []
-        var seen = Set<DisplayReference>()
-        for d in connected + Self.defaultDisplays {
-            if seen.insert(d).inserted {
-                merged.append(d)
+        guard !connected.isEmpty else {
+            if availableDisplays.isEmpty {
+                availableDisplays = Self.defaultDisplays
             }
+            return
         }
-        availableDisplays = merged
-        ensureDisplayChoicesIncludeLayout(draft)
+        var deduped: [DisplayReference] = []
+        var seen = Set<DisplayReference>()
+        for d in connected where seen.insert(d).inserted {
+            deduped.append(d)
+        }
+        availableDisplays = deduped
+        syncDraftDisplayNamesWithConnected()
     }
 
-    private func ensureDisplayChoicesIncludeLayout(_ layout: SavedLayout) {
-        for display in [
-            layout.targetDisplay,
-            layout.resolvedTargetDisplay(for: .regular),
-            layout.resolvedTargetDisplay(for: .work),
-        ] where !availableDisplays.contains(display) {
-            availableDisplays.append(display)
+    /// When a monitor's localizedName changes after unplugging a sibling (e.g. "DELL P2419H (1)" -> "DELL P2419H" with the same UUID),
+    /// keep the layout's DisplayReference metadata in sync without marking the editor dirty if only the OS suffix changed.
+    private func syncDraftDisplayNamesWithConnected() {
+        let wasClean = (draft == savedBaseline)
+        for profile in SetupProfile.allCases {
+            let desired = draft.resolvedTargetDisplay(for: profile)
+            if let uuid = desired.displayUUID, !uuid.isEmpty,
+               let liveMatch = availableDisplays.first(where: { $0.displayUUID == uuid }),
+               liveMatch != desired {
+                draft.setTargetDisplay(liveMatch, for: profile)
+            }
+        }
+        if wasClean {
+            savedBaseline = draft
         }
     }
 

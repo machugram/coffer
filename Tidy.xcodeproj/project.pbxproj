@@ -20,6 +20,7 @@
 		6358F330EB97A8D83282DF1E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FD8501435942C039259C2CB1 /* Assets.xcassets */; };
 		6BAA67D25F54EFCEA96C7D5E /* WindowManaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683760100B5596C7A7A1A912 /* WindowManaging.swift */; };
 		7300203AC86D941214707315 /* LayoutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D566B1EE912B54EFC18CD63E /* LayoutValidator.swift */; };
+		77C2C668285F98B18A7A0C2D /* ScreenOverlayPreviewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EEDD2A275876BB0AAF2BD9A /* ScreenOverlayPreviewController.swift */; };
 		7B41951F5AA4D992A8640937 /* LayoutApplyCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A8E7154A6243C9C89423977 /* LayoutApplyCoordinator.swift */; };
 		7B91B264C8E6A50E645AB8E4 /* ZonePartitionEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD16D3E9E7797E41DCB6FDBB /* ZonePartitionEngineTests.swift */; };
 		82550EB7D2DE5BC0781DB0F1 /* LayoutModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DDF6C1FE666A6A07357F1F3 /* LayoutModels.swift */; };
@@ -62,6 +63,7 @@
 		6F8D9C791DEC1ABC2DA6DEF2 /* ApplyPreflightUndoAndShortcutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplyPreflightUndoAndShortcutTests.swift; sourceTree = "<group>"; };
 		7256C76D7A4D79B1F2253D3D /* ScreenBlockerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenBlockerController.swift; sourceTree = "<group>"; };
 		797913EC1746CA9EFFD36EB0 /* GuidedSetupSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedSetupSheetView.swift; sourceTree = "<group>"; };
+		7EEDD2A275876BB0AAF2BD9A /* ScreenOverlayPreviewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenOverlayPreviewController.swift; sourceTree = "<group>"; };
 		8DDF6C1FE666A6A07357F1F3 /* LayoutModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutModels.swift; sourceTree = "<group>"; };
 		98EC64782734BA2C74BF8689 /* TidyConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TidyConfigStore.swift; sourceTree = "<group>"; };
 		99C4CB56F89B0244A19141B0 /* LayoutEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEditorView.swift; sourceTree = "<group>"; };
@@ -143,6 +145,7 @@
 				5A8E7154A6243C9C89423977 /* LayoutApplyCoordinator.swift */,
 				2780A5321ABE6CC024B0F320 /* ScreenArrangementCapture.swift */,
 				7256C76D7A4D79B1F2253D3D /* ScreenBlockerController.swift */,
+				7EEDD2A275876BB0AAF2BD9A /* ScreenOverlayPreviewController.swift */,
 				683760100B5596C7A7A1A912 /* WindowManaging.swift */,
 			);
 			path = WindowManagement;
@@ -297,6 +300,7 @@
 				CB404B2EC2A4027790548AA2 /* QuickPlacementPickerSheetView.swift in Sources */,
 				971C1DA5603A6307F9C391D4 /* ScreenArrangementCapture.swift in Sources */,
 				B28FD0F26071FD80E0B84C27 /* ScreenBlockerController.swift in Sources */,
+				77C2C668285F98B18A7A0C2D /* ScreenOverlayPreviewController.swift in Sources */,
 				31684216EB1ABA12F865C0CD /* ShortcutValidator.swift in Sources */,
 				DFB7C6CFF7F128F682D1FAC4 /* TidyApp.swift in Sources */,
 				297E0BA446D3034E68F3DA51 /* TidyConfigStore.swift in Sources */,

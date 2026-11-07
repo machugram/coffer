@@ -40,6 +40,9 @@ struct LayoutEditorView: View {
         .onAppear {
             appState.refreshEnvironmentState()
         }
+        .onChange(of: editor.draft) { _, _ in
+            appState.refreshPinnedScreenPreviewIfNeeded()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appState.refreshEnvironmentState()
         }
@@ -219,7 +222,7 @@ struct LayoutEditorView: View {
                         "Screen",
                         selection: Binding(
                             get: { editor.currentSetupDisplay },
-                            set: { editor.updateTargetDisplayForActiveProfile($0) }
+                            set: { appState.selectTargetDisplayForActiveProfile($0) }
                         )
                     ) {
                         ForEach(editor.availableDisplays, id: \.self) { display in
@@ -228,7 +231,19 @@ struct LayoutEditorView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 225)
+                    .frame(maxWidth: 220)
+
+                    Button {
+                        appState.togglePinnedScreenPreview()
+                    } label: {
+                        Label(
+                            appState.isScreenPreviewPinned ? "Hide Screen Overlay" : "Show on Monitor",
+                            systemImage: appState.isScreenPreviewPinned ? "display.trianglebadge.exclamationmark" : "display"
+                        )
+                    }
+                    .controlSize(.small)
+                    .tint(appState.isScreenPreviewPinned ? .accentColor : nil)
+                    .help("Project the live zone preview directly onto the selected physical monitor")
                 }
 
                 Spacer()
@@ -308,58 +323,176 @@ struct LayoutEditorView: View {
         .background(tint.opacity(0.10))
     }
 
-    // MARK: - Dominant Display Canvas
+    // MARK: - Dominant Display Canvas + Connected Multi-Monitor Strip
 
     private var displayCanvasSection: some View {
-        GeometryReader { outer in
-            let display = editor.currentSetupDisplay
-            let aspect = displayAspectRatio(for: display)
-            let bezelSize = fittedCanvasSize(in: outer.size, aspectRatio: aspect)
-            let menuBarHeight: CGFloat = 18
-            let usableSize = CGSize(width: bezelSize.width, height: max(80, bezelSize.height - menuBarHeight))
+        VStack(spacing: 10) {
+            if editor.availableDisplays.count > 1 || editor.unpluggedTargetDisplayForActiveProfile != nil {
+                connectedMonitorsStrip
+            }
 
-            ZStack {
-                VStack(spacing: 0) {
-                    // Simulated macOS menu bar strip on the display preview
-                    HStack(spacing: 6) {
-                        Image(systemName: "apple.logo")
-                            .font(.system(size: 9))
-                        Text(display.localizedName)
-                            .font(.system(size: 10, weight: .semibold))
-                        Text("· \(appState.activeSetupProfile.title)")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(display.pixelWidth)×\(display.pixelHeight)")
-                            .font(.system(size: 9).monospacedDigit())
-                            .foregroundStyle(.secondary)
+            GeometryReader { outer in
+                let display = editor.currentSetupDisplay
+                let aspect = displayAspectRatio(for: display)
+                let bezelSize = fittedCanvasSize(in: outer.size, aspectRatio: aspect)
+                let menuBarHeight: CGFloat = 18
+                let usableSize = CGSize(width: bezelSize.width, height: max(80, bezelSize.height - menuBarHeight))
+
+                ZStack {
+                    VStack(spacing: 0) {
+                        // Simulated macOS menu bar strip on the display preview
+                        HStack(spacing: 6) {
+                            Image(systemName: "apple.logo")
+                                .font(.system(size: 9))
+                            Text(display.localizedName)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("· \(appState.activeSetupProfile.title)")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button {
+                                appState.flashZonePreviewOnPhysicalScreen(for: display)
+                            } label: {
+                                Label("Flash on physical screen", systemImage: "sparkles.tv")
+                                    .font(.system(size: 9, weight: .medium))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+                            Text("\(display.pixelWidth)×\(display.pixelHeight)")
+                                .font(.system(size: 9).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: menuBarHeight)
+                        .background(Color.primary.opacity(0.07))
+
+                        // Usable display area holding gapless zones
+                        ZStack(alignment: .topLeading) {
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.03))
+
+                            ForEach(editor.draft.zones) { zone in
+                                zoneCell(for: zone, in: usableSize)
+                            }
+                        }
+                        .frame(width: usableSize.width, height: usableSize.height)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(height: menuBarHeight)
-                    .background(Color.primary.opacity(0.07))
+                    .frame(width: bezelSize.width, height: bezelSize.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1.5)
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(14)
+        .frame(minHeight: 265, maxHeight: .infinity)
+    }
 
-                    // Usable display area holding gapless zones
-                    ZStack(alignment: .topLeading) {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.03))
+    private var connectedMonitorsStrip: some View {
+        HStack(spacing: 10) {
+            Text("CONNECTED SCREENS")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
 
-                        ForEach(editor.draft.zones) { zone in
-                            zoneCell(for: zone, in: usableSize)
+            ForEach(Array(editor.availableDisplays.enumerated()), id: \.element) { idx, display in
+                let isTarget = (display == editor.currentSetupDisplay)
+                let isShielded = !isTarget && editor.draft.effectiveScreenBlocking.blockOtherDisplays
+
+                Button {
+                    appState.selectTargetDisplayForActiveProfile(display, flashOnScreen: true)
+                } label: {
+                    HStack(spacing: 8) {
+                        // Miniature zone map inside each connected screen card
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(isShielded ? Color.black.opacity(0.75) : Color.primary.opacity(0.08))
+                            if isTarget {
+                                GeometryReader { miniProxy in
+                                    ForEach(editor.draft.zones) { zone in
+                                        RoundedRectangle(cornerRadius: 1.5)
+                                            .fill(zone.isScreenBlocked ? Color.black.opacity(0.8) : Color.accentColor.opacity(0.45))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 1.5)
+                                                    .strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5)
+                                            )
+                                            .frame(
+                                                width: max(2, zone.rect.width * miniProxy.size.width),
+                                                height: max(2, zone.rect.height * miniProxy.size.height)
+                                            )
+                                            .position(
+                                                x: (zone.rect.x + zone.rect.width * 0.5) * miniProxy.size.width,
+                                                y: (zone.rect.y + zone.rect.height * 0.5) * miniProxy.size.height
+                                            )
+                                    }
+                                }
+                            } else if isShielded {
+                                Image(systemName: "eye.slash.fill")
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                        .frame(width: 38, height: 24)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .strokeBorder(isTarget ? Color.accentColor : Color.primary.opacity(0.25), lineWidth: 1)
+                        )
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 4) {
+                                Text("\(idx + 1). \(display.localizedName)")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                if isTarget {
+                                    Text("ACTIVE")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Color.accentColor.opacity(0.22)))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                            Text("\(display.pixelWidth)×\(display.pixelHeight)")
+                                .font(.system(size: 9).monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .frame(width: usableSize.width, height: usableSize.height)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(isTarget ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(isTarget ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: 1)
+                    )
                 }
-                .frame(width: bezelSize.width, height: bezelSize.height)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1.5)
-                )
+                .buttonStyle(.plain)
+                .help("Click to target \(display.localizedName) for \(appState.activeSetupProfile.title) and flash zones on that physical monitor")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let unplugged = editor.unpluggedTargetDisplayForActiveProfile {
+                HStack(spacing: 4) {
+                    Image(systemName: "cable.connector.slash")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                    Text("Saved '\(unplugged.localizedName)' unplugged — using \(editor.currentSetupDisplay.localizedName)")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.orange.opacity(0.12)))
+            }
+
+            Spacer()
         }
-        .padding(16)
-        .frame(minHeight: 245, maxHeight: .infinity)
     }
 
     private func zoneCell(for zone: LayoutZone, in canvasSize: CGSize) -> some View {

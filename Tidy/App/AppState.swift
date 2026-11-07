@@ -26,12 +26,16 @@ final class AppState {
     private let configStore: TidyConfigStore
     let windowManager: WindowManaging
     let screenBlocker: ScreenBlockerController
+    let screenOverlayPreview: ScreenOverlayPreviewController
     private(set) var library: TidyLibrarySnapshot
     let editor: LayoutEditorViewModel
+    private var screenChangeObserver: NSObjectProtocol?
 
+    var connectedDisplaysList: [ConnectedDisplay] = []
     var isEditorOpen = false
     var isAccessibilityTrusted = false
     var isScreenBlockingActive = false
+    var isScreenPreviewPinned = false
     var isShowingQuickPickerSheet = false
     var isShowingGuidedSetupSheet = false
     var activePreflightPlan: LayoutApplyPreflightPlan?
@@ -66,20 +70,25 @@ final class AppState {
     init(
         configStore: TidyConfigStore = TidyConfigStore(),
         windowManager: WindowManaging? = nil,
-        screenBlocker: ScreenBlockerController? = nil
+        screenBlocker: ScreenBlockerController? = nil,
+        screenOverlayPreview: ScreenOverlayPreviewController? = nil
     ) {
         self.configStore = configStore
         let resolvedWindowManager = windowManager ?? AccessibilityWindowAdapter()
         self.windowManager = resolvedWindowManager
         self.screenBlocker = screenBlocker ?? ScreenBlockerController()
+        self.screenOverlayPreview = screenOverlayPreview ?? ScreenOverlayPreviewController()
         self.isAccessibilityTrusted = resolvedWindowManager.isAccessibilityTrusted()
+
+        let sortedConnected = Self.sortDisplaysLeftToRight(resolvedWindowManager.connectedDisplays())
+        self.connectedDisplaysList = sortedConnected
+        let liveDisplays = sortedConnected.map(\.reference)
 
         do {
             let loaded = try configStore.loadOrBootstrap()
             self.library = loaded
             let first = loaded.layouts.first ?? .starterThreeZone()
             self.selectedLayoutID = first.id
-            let liveDisplays = resolvedWindowManager.connectedDisplays().map(\.reference)
             let editorVM = LayoutEditorViewModel(
                 initialLayout: first,
                 displays: liveDisplays.isEmpty ? LayoutEditorViewModel.defaultDisplays : liveDisplays
@@ -99,6 +108,25 @@ final class AppState {
             self.selectedLayoutID = fallbackLayout.id
             self.editor = LayoutEditorViewModel(initialLayout: fallbackLayout)
             self.configDiagnosticMessage = "Config load error: \(error.localizedDescription)"
+        }
+
+        self.screenChangeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleDisplaysChanged()
+            }
+        }
+    }
+
+    private static func sortDisplaysLeftToRight(_ displays: [ConnectedDisplay]) -> [ConnectedDisplay] {
+        displays.sorted { a, b in
+            if abs(a.fullFrame.minX - b.fullFrame.minX) > 10 {
+                return a.fullFrame.minX < b.fullFrame.minX
+            }
+            return a.fullFrame.minY < b.fullFrame.minY
         }
     }
 
@@ -171,9 +199,76 @@ final class AppState {
 
     func refreshEnvironmentState() {
         refreshPermissionStatus()
-        let connected = windowManager.connectedDisplays().map(\.reference)
-        editor.updateAvailableDisplays(connected)
+        syncConnectedDisplays()
         refreshFromConfigOnDisk()
+    }
+
+    func syncConnectedDisplays() {
+        let sorted = Self.sortDisplaysLeftToRight(windowManager.connectedDisplays())
+        connectedDisplaysList = sorted
+        editor.updateAvailableDisplays(sorted.map(\.reference))
+        refreshPinnedScreenPreviewIfNeeded()
+    }
+
+    private func handleDisplaysChanged() {
+        syncConnectedDisplays()
+        let names = connectedDisplaysList.map(\.reference.localizedName).joined(separator: ", ")
+        editor.statusBanner = "Displays updated (\(connectedDisplaysList.count) connected: \(names))"
+    }
+
+    // MARK: - Live On-Screen Zone Preview (Physical External Monitor Preview)
+
+    func selectTargetDisplayForActiveProfile(_ display: DisplayReference, flashOnScreen: Bool = true) {
+        editor.updateTargetDisplayForActiveProfile(display)
+        if isScreenPreviewPinned {
+            refreshPinnedScreenPreviewIfNeeded()
+        } else if flashOnScreen {
+            flashZonePreviewOnPhysicalScreen(for: display)
+        }
+    }
+
+    func flashZonePreviewOnPhysicalScreen(for displayRef: DisplayReference? = nil) {
+        let targetRef = displayRef ?? editor.currentSetupDisplay
+        guard let connected = DisplayGeometry.matchDisplay(targetRef, in: connectedDisplaysList)
+                ?? connectedDisplaysList.first else {
+            return
+        }
+        screenOverlayPreview.showPreview(
+            for: editor.draft,
+            on: connected,
+            profile: activeSetupProfile,
+            durationSeconds: 2.2
+        )
+    }
+
+    func togglePinnedScreenPreview() {
+        if isScreenPreviewPinned {
+            isScreenPreviewPinned = false
+            screenOverlayPreview.hidePreview()
+            editor.statusBanner = "Live on-screen zone preview hidden."
+        } else {
+            isScreenPreviewPinned = true
+            refreshPinnedScreenPreviewIfNeeded()
+            editor.statusBanner = "Showing live zones on \(editor.currentSetupDisplay.localizedName)."
+        }
+    }
+
+    func refreshPinnedScreenPreviewIfNeeded() {
+        guard isScreenPreviewPinned else { return }
+        let targetRef = editor.currentSetupDisplay
+        guard let connected = DisplayGeometry.matchDisplay(targetRef, in: connectedDisplaysList)
+                ?? connectedDisplaysList.first else {
+            screenOverlayPreview.hidePreview()
+            return
+        }
+        screenOverlayPreview.showPreview(
+            for: editor.draft,
+            on: connected,
+            profile: activeSetupProfile,
+            durationSeconds: nil
+        ) { [weak self] in
+            self?.isScreenPreviewPinned = false
+        }
     }
 
     // MARK: - Setup profile (Regular vs Work)
@@ -184,6 +279,11 @@ final class AppState {
         prefs.activeSetupProfile = profile
         if let updated = try? configStore.savePreferences(prefs, in: library) {
             library = updated
+        }
+        if isScreenPreviewPinned {
+            refreshPinnedScreenPreviewIfNeeded()
+        } else {
+            flashZonePreviewOnPhysicalScreen()
         }
     }
 

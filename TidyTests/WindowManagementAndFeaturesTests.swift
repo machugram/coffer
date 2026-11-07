@@ -198,4 +198,60 @@ final class WindowManagementAndFeaturesTests: XCTestCase {
         XCTAssertTrue(regions.contains(where: { $0.id.hasPrefix("display-") }))
         XCTAssertTrue(regions.contains(where: { $0.id == "zone-zone-right" }))
     }
+
+    func testDisplayHotplugRemovesUnpluggedMonitorFromDropdownAndSyncsRenamedIdenticalMonitor() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+
+        let builtIn = fake.displays[0]
+        let dell1 = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "dell-1-uuid",
+                localizedName: "DELL P2419H (1)",
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1055),
+            fullFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        )
+        let dell2 = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "dell-2-uuid",
+                localizedName: "DELL P2419H (2)",
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                scaleFactor: 1.0
+            ),
+            usableFrame: CGRect(x: -3840, y: 0, width: 1920, height: 1055),
+            fullFrame: CGRect(x: -3840, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: -3840, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [builtIn, dell1, dell2]
+
+        let state = AppState(configStore: store, windowManager: fake)
+        // Dropdown contains ONLY the 3 connected displays (sorted left-to-right), no fake Studio Display mocks.
+        XCTAssertEqual(
+            state.editor.availableDisplays.map(\.localizedName),
+            ["DELL P2419H (2)", "DELL P2419H (1)", "Built-in Display"]
+        )
+
+        // Target DELL P2419H (1) for Regular setup.
+        state.selectTargetDisplayForActiveProfile(dell1.reference, flashOnScreen: false)
+        XCTAssertEqual(state.editor.currentSetupDisplay.localizedName, "DELL P2419H (1)")
+
+        // Now unplug DELL P2419H (2); macOS renames the remaining Dell from "DELL P2419H (1)" -> "DELL P2419H" with the same UUID.
+        var renamedDell1 = dell1
+        renamedDell1.reference.localizedName = "DELL P2419H"
+        fake.displays = [builtIn, renamedDell1]
+        state.syncConnectedDisplays()
+
+        XCTAssertEqual(
+            state.editor.availableDisplays.map(\.localizedName),
+            ["DELL P2419H", "Built-in Display"]
+        )
+        XCTAssertEqual(state.editor.currentSetupDisplay.localizedName, "DELL P2419H")
+        XCTAssertNil(state.editor.unpluggedTargetDisplayForActiveProfile)
+    }
 }
