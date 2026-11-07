@@ -489,4 +489,56 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://snap?placement=centered")), appState: state))
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 302, y: 216, width: 907, height: 574))
     }
+
+    func testFocusModeAndTimeScheduleRecommendAndTriggerLayoutWithAutoProfileSwitch() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        var workLayout = SavedLayout.starterTwoColumn(id: "work-rig", name: "Work Rig", display: fake.displays[1].reference)
+        workLayout.focusSchedule = FocusScheduleRule(
+            focusMode: .work,
+            startHour: 9,
+            endHour: 17,
+            preferredSetupProfile: .work,
+            autoShieldOnFocus: false
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: "zone-left",
+            in: &workLayout
+        )
+
+        var nightLayout = SavedLayout.starterTwoColumn(id: "night-rig", name: "Night Coding", display: fake.displays[0].reference)
+        nightLayout.focusSchedule = FocusScheduleRule(
+            focusMode: .deepWork,
+            startHour: 21,
+            endHour: 3,
+            preferredSetupProfile: .regular,
+            autoShieldOnFocus: false
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian"),
+            toZone: "zone-left",
+            in: &nightLayout
+        )
+
+        try state.saveLayout(workLayout)
+        try state.saveLayout(nightLayout)
+
+        fake.windows = [
+            DiscoveredWindow(id: "s1", processIdentifier: 1, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: .zero, isFrontmostApp: true),
+            DiscoveredWindow(id: "o1", processIdentifier: 2, bundleIdentifier: "md.obsidian", appDisplayName: "Obsidian", disambiguationLabel: "Obsidian", frame: .zero, isFrontmostApp: false),
+        ]
+
+        // 1) Time-of-day matching (including overnight 21:00 -> 03:00 window)
+        XCTAssertEqual(state.recommendedLayout(forHour: 10, focusMode: .none)?.id, "work-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 23, focusMode: .none)?.id, "night-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 1, focusMode: .none)?.id, "night-rig")
+
+        // 2) Triggering `tidy://focus?mode=work` switches SetupProfile to `.work` and applies `work-rig` on the Ultrawide display
+        XCTAssertTrue(TidyURLCommandRouter.handle(try XCTUnwrap(URL(string: "tidy://focus?mode=work")), appState: state))
+        XCTAssertEqual(state.activeSetupProfile, .work)
+        XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 1512, y: 0, width: 1720, height: 1415))
+    }
 }

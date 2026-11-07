@@ -73,5 +73,7 @@ When building locally with ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), recompil
 - [PRD.md](PRD.md) — Functional requirements, data model, & acceptance criteria
 - [BUILD_PLAN.md](BUILD_PLAN.md) — Phased implementation plan (Phases 0–6)
 - [PHASE_0_SPIKE.md](PHASE_0_SPIKE.md) — Phase 0 spike notes on editor window presentation
+- [docs/ENGINEERING_BLOG.md](docs/ENGINEERING_BLOG.md) — Engineering blog: building Tidy, its architecture, and the macOS Accessibility quirks behind it
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System architecture diagram, component inventory, and sequence diagrams (apply/preflight, undo, capture, config reload, quick placement)
 - [docs/ADR.md](docs/ADR.md) — Architecture Decision Records (`ADR-001` through `ADR-008`)
 - [docs/ENGINEERING_REPORT.md](docs/ENGINEERING_REPORT.md) — Implementation summary, live-testing root-cause report, and test matrix

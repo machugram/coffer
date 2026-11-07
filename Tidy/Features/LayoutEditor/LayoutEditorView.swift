@@ -794,6 +794,58 @@ struct LayoutEditorView: View {
                 Spacer()
 
                 Menu {
+                    Section("Bind to macOS Focus Mode") {
+                        ForEach(FocusModeKind.allCases) { mode in
+                            Button {
+                                editor.setFocusModeBinding(mode)
+                            } label: {
+                                HStack {
+                                    Label(mode.title, systemImage: mode.systemImage)
+                                    if (editor.draft.focusSchedule?.focusMode ?? .none) == mode {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Section("Time-of-Day Window") {
+                        Button("No Time Schedule") {
+                            editor.setScheduledHours(start: nil, end: nil)
+                        }
+                        Button("Morning / Workday (09:00–17:00)") {
+                            editor.setScheduledHours(start: 9, end: 17)
+                        }
+                        Button("Afternoon Deep Block (13:00–18:00)") {
+                            editor.setScheduledHours(start: 13, end: 18)
+                        }
+                        Button("Evening / Wind Down (18:00–23:00)") {
+                            editor.setScheduledHours(start: 18, end: 23)
+                        }
+                        Button("Late Night Coding (21:00–03:00)") {
+                            editor.setScheduledHours(start: 21, end: 3)
+                        }
+                    }
+
+                    Divider()
+
+                    Toggle(
+                        "Auto-Shield Other Screens on Focus",
+                        isOn: Binding(
+                            get: { editor.draft.focusSchedule?.autoShieldOnFocus ?? false },
+                            set: { editor.setAutoShieldOnFocus($0) }
+                        )
+                    )
+                } label: {
+                    Label(
+                        editor.draft.focusSchedule?.badgeSummary ?? "Focus & Time",
+                        systemImage: editor.draft.focusSchedule?.focusMode.systemImage ?? "clock.badge.checkmark"
+                    )
+                }
+                .controlSize(.small)
+                .help("Bind this workspace to a macOS Focus Mode or Time-of-Day schedule")
+
+                Menu {
                     ForEach([0.0, 6.0, 10.0, 14.0], id: \.self) { gap in
                         Button {
                             editor.setWindowGapPoints(gap)

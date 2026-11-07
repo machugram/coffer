@@ -2,6 +2,8 @@
 
 Ready-to-post LinkedIn posts for sharing both the **systems engineering lessons** and the **product thinking** behind Tidy.
 
+*Re-recovery audit (2026-11-07): Post 1 gains Findings 12–13; Post 3 corrected — the agent layer is the in-app `TidyMCPDispatcher`, not a standalone MCP server.*
+
 ---
 
 ## Post 1 — Systems Engineering Angle ("What macOS WindowServer teaches you when you build a window manager")
@@ -28,6 +30,12 @@ While building **Tidy** (a native macOS workspace manager in Swift & SwiftUI), I
 6. **The 6.0-Second `AXUIElement` IPC Timeout Trap (92% IPC Reduction):**  
    `AXUIElementCopyAttributeValue` is synchronous Mach IPC with a 6.0-second default timeout. If you scan all 25+ running apps to apply a 3-app layout and one unrelated app is paused in a debugger, your UI freezes for 6 seconds. Filtering `NSWorkspace.shared.runningApplications` by assigned bundle IDs *before* creating `AXUIElement` handles cut cross-process IPC by **92%**, and `AXUIElementSetMessagingTimeout(app, 0.20)` caps worst-case latency at `200ms`.
 
+7. **Multi-Monitor Apply Needs One Undo Transaction, Not One Per Screen:**  
+   Apply a spanning workspace screen-by-screen and each screen produces its own undo transaction; keep only the latest and Undo restores just one monitor. Tidy's `executeSpanningLayouts` merges every screen's prior frames into a single `LayoutUndoTransaction`, deduped by `window.id` — verified by a test where Safari (`756×957`) and Obsidian (`3440×1415`) both return in one Undo.
+
+8. **Don't Store the Gap — Project It:**  
+   Adding "breathing gaps" by shrinking stored zones breaks the gapless invariant (zones must cover exactly 100% of `[0, 1] × [0, 1]`), and insetting every frame by the full gap doubles interior gutters (20pt inside, 10pt at the edges). Tidy keeps zones gapless on disk and applies the gap only during projection: full `gap` at display edges, `gap/2` on interior edges, so gutter and margin match exactly.
+
 Building native developer tools on macOS is a great reminder that the last 20% of polish is all about respecting how real apps behave in the wild.
 
 #macOS #Swift #SwiftUI #SystemsEngineering #DeveloperTools #BuildInPublic
@@ -40,7 +48,7 @@ Building native developer tools on macOS is a great reminder that the last 20% o
 
 If you use multiple monitors on a Mac, you’ve probably tried two extremes:
 
-- **Snap utilities (like Rectangle or Magnet):** Amazing for throwing a single window to the left half of your screen, butsaved multi-app workspaces live inside form-heavy Settings tables and opaque plist files.
+- **Snap utilities (like Rectangle or Magnet):** Amazing for throwing a single window to the left half of your screen, but saved multi-app workspaces live inside form-heavy Settings tables and opaque plist files.
 - **Tiling window managers (like yabai or Aerospace):** Awesome config-as-code power, but they ask you to adopt an always-on tiling lifestyle.
 
 I wanted the missing middle:
@@ -53,18 +61,18 @@ I wanted the missing middle:
 
 ---
 
-## Post 3 — AI / MCP Architecture Angle ("Stop Exposing CRUD to AI Agents: How We Designed `tidy-mcp`")
+## Post 3 — AI / MCP Architecture Angle ("Stop Exposing CRUD to AI Agents")
 
 **Headline:** Why CRUD-style MCP tools fail for desktop apps—and what we built instead.
 
-When we first designed the Model Context Protocol (`MCP`) server for **Tidy** (our native macOS workspace manager), we made the classic mistake: we exposed our internal data model as CRUD tools (`list_layouts`, `create_layout(x, y, width, height)`, `apply_layout`).
+When we first designed the Model Context Protocol (`MCP`)-style tool layer for **Tidy** (our native macOS workspace manager, implemented in-app as `TidyMCPDispatcher`), we made the classic mistake: we exposed our internal data model as CRUD tools (`list_layouts`, `create_layout(x, y, width, height)`, `apply_layout`).
 
 In practice, that’s the wrong abstraction for an AI coding agent like Cursor or Claude Code. When an agent launches iOS Simulator or a browser to verify a UI change, it doesn’t know:
 - Which of your 3 monitors currently holds your active editor
 - Whether the target companion app is minimized in the Dock
 - Whether an app like OrbStack enforces a `600px` minimum width that will overlap adjacent windows
 
-So we redesigned `tidy-mcp` around **spatial awareness and task intent**:
+So we redesigned the tool layer around **spatial awareness and task intent**:
 
 1. **`tidy_inspect_desktop_topology()`** — Gives the agent a left-to-right physical map of connected monitors (`UUID`, origin, resolution), which apps are visible on each screen, and which apps are minimized in the Dock.
 2. **`tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)`** — Finds the exact monitor where `Cursor` is open, gives it `65%`, unminimizes `Simulator` from the Dock into the right `35%`, and leaves your other monitors untouched.

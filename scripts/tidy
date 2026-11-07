@@ -50,6 +50,10 @@ case "$cmd" in
       *) open -g "tidy://shield" ;;
     esac
     ;;
+  focus)
+    mode="${1:-work}"
+    open -g "tidy://focus?mode=${mode}"
+    ;;
   undo)
     open -g "tidy://undo"
     ;;

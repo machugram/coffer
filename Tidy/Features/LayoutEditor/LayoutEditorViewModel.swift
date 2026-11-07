@@ -227,6 +227,31 @@ final class LayoutEditorViewModel {
         draft.updatedAt = Date()
     }
 
+    func setFocusModeBinding(_ mode: FocusModeKind) {
+        var rule = draft.focusSchedule ?? FocusScheduleRule()
+        rule.focusMode = mode
+        if mode == .work || mode == .deepWork {
+            rule.preferredSetupProfile = rule.preferredSetupProfile ?? .work
+        }
+        draft.focusSchedule = rule
+        draft.updatedAt = Date()
+    }
+
+    func setScheduledHours(start: Int?, end: Int?) {
+        var rule = draft.focusSchedule ?? FocusScheduleRule()
+        rule.startHour = start
+        rule.endHour = end
+        draft.focusSchedule = rule
+        draft.updatedAt = Date()
+    }
+
+    func setAutoShieldOnFocus(_ enabled: Bool) {
+        var rule = draft.focusSchedule ?? FocusScheduleRule()
+        rule.autoShieldOnFocus = enabled
+        draft.focusSchedule = rule
+        draft.updatedAt = Date()
+    }
+
     // MARK: - Zone selection & editing
 
     func selectZone(id: String) {

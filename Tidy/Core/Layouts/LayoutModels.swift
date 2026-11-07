@@ -184,6 +184,83 @@ struct ScreenBlockingSettings: Codable, Equatable, Hashable, Sendable {
     var shieldOpacity: Double = 0.94
 }
 
+/// macOS Focus Mode tags a layout can bind to (triggered via Shortcuts/URL scheme or matched in the menu bar).
+enum FocusModeKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none
+    case work
+    case deepWork = "deep-work"
+    case doNotDisturb = "dnd"
+    case personal
+    case evening
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: return "None"
+        case .work: return "Work Focus"
+        case .deepWork: return "Deep Work"
+        case .doNotDisturb: return "Do Not Disturb"
+        case .personal: return "Personal"
+        case .evening: return "Evening / Wind Down"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .none: return "circle.dashed"
+        case .work: return "briefcase.fill"
+        case .deepWork: return "brain.head.profile"
+        case .doNotDisturb: return "moon.fill"
+        case .personal: return "person.fill"
+        case .evening: return "sunset.fill"
+        }
+    }
+}
+
+/// Binds a workspace to a macOS Focus Mode and/or a Time-of-Day window (evaluated on demand with zero background polling).
+struct FocusScheduleRule: Codable, Equatable, Hashable, Sendable {
+    var focusMode: FocusModeKind = .none
+    /// Optional start hour in 24-hour local time (`0...23`, e.g. `9` for 09:00).
+    var startHour: Int? = nil
+    /// Optional end hour in 24-hour local time (`0...23`, e.g. `17` for 17:00).
+    var endHour: Int? = nil
+    /// Optional setup profile to activate when this Focus/Time rule triggers (`regular` vs `work`).
+    var preferredSetupProfile: SetupProfile? = nil
+    /// When true, activating this layout via Focus Mode also raises Screen Blocking shields.
+    var autoShieldOnFocus: Bool = false
+
+    func matchesHour(_ hour: Int) -> Bool {
+        guard let start = startHour, let end = endHour,
+              (0...23).contains(start), (0...23).contains(end) else {
+            return false
+        }
+        if start == end {
+            return true
+        } else if start < end {
+            return hour >= start && hour < end
+        } else {
+            // Overnight window (e.g. 21:00 -> 05:00)
+            return hour >= start || hour < end
+        }
+    }
+
+    func matchesFocusMode(_ candidate: FocusModeKind) -> Bool {
+        focusMode != .none && focusMode == candidate
+    }
+
+    var badgeSummary: String? {
+        var parts: [String] = []
+        if focusMode != .none {
+            parts.append(focusMode.title)
+        }
+        if let start = startHour, let end = endHour {
+            parts.append(String(format: "%02d:00–%02d:00", start, end))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
 /// Additional per-monitor zone + assignment slice so a single workspace can span 2 or 3 monitors simultaneously.
 struct DisplayScreenSlice: Codable, Equatable, Hashable, Sendable {
     var display: DisplayReference
@@ -210,6 +287,8 @@ struct SavedLayout: Codable, Equatable, Hashable, Identifiable, Sendable {
     var windowGapPoints: Double?
     /// Optional additional monitor slices when a single workspace spans multiple displays at once.
     var secondaryScreenSlices: [DisplayScreenSlice]?
+    /// Optional Focus Mode + Time-of-Day rule (evaluated on demand or triggered via `tidy://focus`).
+    var focusSchedule: FocusScheduleRule?
     var zones: [LayoutZone]
     var assignments: [AppAssignment]
     var shortcut: KeyboardShortcutBinding?

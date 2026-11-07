@@ -201,6 +201,20 @@ Keep the core macOS app lightweight and account-free while exposing Tidy to AI c
   - **Context-Aware Agent Stage Setting:** When a Cursor agent starts a `browser-use` or iOS Simulator verification task, it can call `tidy_apply_workspace` to put Cursor and the browser/Simulator side-by-side automatically, then `tidy_undo()` when finished.
   - **Smart Layout Recommender from Capture History:** Analyze local captured drafts on-device to suggest a `Regular` (laptop) vs. `Work` (dual-monitor) layout pair.
 
+## Phase 11 — macOS Focus Mode & Time-of-Day Workspace Sync (`feature/focus-mode-and-time-sync`)
+
+Sync workspaces with macOS Focus Modes (`Work`, `Deep Work`, `Do Not Disturb`, `Personal`, `Evening`) and Time-of-Day windows without adding background polling:
+
+- **Per-Layout `FocusScheduleRule` in `~/.config/tidy/layouts/<id>.json`:**
+  - `focusMode`: `.none | .work | .deepWork | .doNotDisturb | .personal | .evening`
+  - `startHour` & `endHour` (`0...23`, supporting both daytime `09:00–17:00` and overnight `21:00–03:00` windows)
+  - `preferredSetupProfile`: automatically switches `Regular` ↔ `Work` screen routing when triggered
+  - `autoShieldOnFocus`: optionally raises Screen Blocking shields on secondary monitors when entering Focus
+- **Zero-Polling On-Demand Recommendation:**
+  - Opening the menu bar popover evaluates the current local hour and active Focus Mode on demand, badging the matching layout with **`RECOMMENDED NOW`**.
+- **Native macOS Shortcuts & CLI Hook (`tidy://focus?mode=work` / `./scripts/tidy focus work`):**
+  - Connects directly to macOS **Shortcuts → Personal Automation → When Focus Mode turns on** so toggling Work or Do Not Disturb in macOS Control Center stages your workspace and screen shields automatically.
+
 ## Architecture guidance
 
 - **UI:** SwiftUI for compact popover and larger editor (anchored or detachable per Phase 0). Keep editor state in observable view models; avoid a document-style main editor window and avoid Settings-table layout editing.

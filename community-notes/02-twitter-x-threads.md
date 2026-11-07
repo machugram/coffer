@@ -2,6 +2,8 @@
 
 Ready-to-post threads and standalone posts for sharing with the macOS / Swift / systems engineering community.
 
+*Re-recovery audit (2026-11-07): added Standalone Posts 5–6 (Findings 12–13) and corrected Post 4 — the agent layer is `TidyMCPDispatcher` in-app, not a standalone `tidy-mcp` server.*
+
 ---
 
 ## Option A — The Flagship Technical Thread (7-Tweet Thread)
@@ -100,7 +102,7 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 > 2. Set `AXUIElementSetMessagingTimeout(appElement, 0.20)` (`200ms` max) on every handle.
 
 ### Standalone Post 4 (Designing MCP Tools for Coding Agents: Intent vs. Coordinate Math)
-> Big lesson designing the MCP server (`tidy-mcp`) for our macOS workspace manager:
+> Big lesson designing the MCP-style agent tools (`TidyMCPDispatcher`) for our macOS workspace manager:
 >
 > Our first draft exposed CRUD tools: `list_layouts`, `create_layout(x, y, w, h)`, `apply_layout(id)`.
 >
@@ -110,3 +112,18 @@ Any `kAXPositionAttribute` / `kAXSizeAttribute` call made during that animation 
 > - `tidy_inspect_desktop_topology()` → left-to-right monitor map + which apps are visible or minimized in the Dock
 > - `tidy_tether_companion_window(anchor: "Cursor", companion: "Simulator", ratio: 0.35)` → finds the exact screen holding Cursor, unminimizes Simulator from the Dock into the right 35%, and leaves your other monitors alone
 > - `tidy_restore_checkpoint()` → puts every window back when the agent finishes testing.
+
+### Standalone Post 5 (Multi-monitor apply needs one transaction, not one per screen)
+> Subtle undo bug in multi-monitor window managers:
+>
+> Apply a workspace per screen in a loop and each screen returns its own undo transaction. Store only the latest (like our single `lastUndoTransaction`) and Undo restores just the last monitor — the other screen stays tiled.
+>
+> Fix in Tidy (`executeSpanningLayouts`): merge every screen's prior frames into ONE `LayoutUndoTransaction`, deduped by `window.id`. Our test: Safari `(0, 25, 756×957)` on the laptop + Obsidian `(1512, 0, 3440×1415)` on an ultrawide — one Undo, both back. `restoredCount == 2` or it's not undo.
+
+### Standalone Post 6 (Don't store the gap — project it)
+> "Add 10pt breathing gaps between tiled windows" sounds trivial. Both obvious implementations are wrong:
+>
+> 1. Shrink the stored zones → they no longer cover 100% of the screen, and our gapless validator (`LayoutValidator`) rejects the layout on save and on load.
+> 2. Inset every window by 10pt on all sides → interior gutters come out 20pt, edges 10pt.
+>
+> Fix: keep zones gapless in `[0, 1]`, apply the gap only when projecting to pixels — full `gap` at screen edges, `gap/2` on interior edges. On `1000×800` with `gap: 10`: `(10, 10, 485×780)` + `(505, 10, 485×780)`. Gutter = margin = 10pt.

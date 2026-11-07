@@ -5,7 +5,7 @@ Recovered and structured using the [`recover-community-findings`](../.cursor/ski
 ## Contents
 
 1. [**`01-technical-field-notes.md`**](01-technical-field-notes.md)  
-   **11 deep technical findings** structured with *The Naive Assumption → What Actually Happened in the Wild → The Root Cause → The Fix*, covering:
+   **13 deep technical findings** structured with *The Naive Assumption → What Actually Happened in the Wild → The Root Cause → The Fix*, covering:
    - **Finding 1:** Minimum-Width Cascade Across Abutting Zones (`OrbStack 600px` vs. `Obsidian`)
    - **Finding 2:** Electron’s `"AXUnknown"` Subrole & Off-Screen `500×500` Helper Windows
    - **Finding 3:** Safari’s `1920×90` Full-Screen Companion Window
@@ -17,7 +17,13 @@ Recovered and structured using the [`recover-community-findings`](../.cursor/ski
    - **Finding 9:** The 6.0-Second `AXUIElement` IPC Timeout Trap & 92% IPC Reduction via Bundle-Scoped Enumeration
    - **Finding 10:** Memory-Mapped 64-Bit FNV-1a File Stamps (`16 bytes/file`) vs. Retaining Full JSON Buffers
    - **Finding 11:** Why CRUD-Style MCP Tools Fail for Desktop Window Management (Intent + Anchor Tethering vs. Coordinate Math)
+   - **Finding 12:** A Multi-Monitor Apply That Undoes One Screen at a Time Is Not Undo (single merged `LayoutUndoTransaction`, deduped by `window.id`)
+   - **Finding 13:** "Breathing Gaps" Will Eat Your Gapless Invariant If You Store Them (project the gap: full at edges, `gap/2` inside)
 2. [**`02-twitter-x-threads.md`**](02-twitter-x-threads.md)  
-   Ready-to-post 7-tweet technical thread + **4 standalone high-signal developer posts** (including the 6.0s `AXUIElement` IPC trap and MCP tool design for coding agents).
+   Ready-to-post 7-tweet technical thread + **6 standalone high-signal developer posts** (including the 6.0s `AXUIElement` IPC trap, MCP tool design for coding agents, spanning-apply undo, and gap projection).
 3. [**`03-linkedin-posts.md`**](03-linkedin-posts.md)  
-   **3 ready-to-post LinkedIn posts** (Systems Engineering angle, Product Strategy "Missing Middle" angle, and AI/MCP Architecture angle).
+   **3 ready-to-post LinkedIn posts** (Systems Engineering angle — now 8 findings, Product Strategy "Missing Middle" angle, and AI/MCP Architecture angle).
+
+> **Re-recovery audit (2026-11-07):** Re-mined `git log` (`9358d1a…112ff0e`) and the current session against the signal filter. Kept: Findings 12–13. Discarded as low-signal: drag-to-swap/rotate, app icons, guided setup, `tidy://` CLI (features, not surprises). Also corrected an overclaim: `tidy_diagnose_layout_fit` / `tidy_snapshot_and_codify` are declared in the `TidyMCPTool` enum but have no `TidyMCPDispatcher` methods yet, and there is no standalone `tidy-mcp` server — the dispatcher is in-app.
+4. [**`04-from-scratch-engineering-playbook.md`**](04-from-scratch-engineering-playbook.md)  
+   **Complete 8-layer engineering curriculum** documenting everything a junior or mid-level engineer starting with zero knowledge of macOS internals, WindowServer, Accessibility IPC, coordinate geometry, TCC code-signing, dotfiles persistence, or MCP tool design would learn from scratch today.

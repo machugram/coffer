@@ -38,6 +38,7 @@ final class AppState {
     var isScreenPreviewPinned = false
     var isShowingQuickPickerSheet = false
     var isShowingGuidedSetupSheet = false
+    var activeFocusMode: FocusModeKind = .none
     var activePreflightPlan: LayoutApplyPreflightPlan?
     var lastUndoTransaction: LayoutUndoTransaction?
 
@@ -285,6 +286,55 @@ final class AppState {
         } else {
             flashZonePreviewOnPhysicalScreen()
         }
+    }
+
+    // MARK: - Focus Mode & Time-of-Day Sync (Milestone 11 — Evaluated On Demand, Zero Polling)
+
+    /// Returns the best matching workspace for `activeFocusMode` or the current local hour (`0...23`).
+    func recommendedLayout(
+        forHour hour: Int = Calendar.current.component(.hour, from: Date()),
+        focusMode: FocusModeKind? = nil
+    ) -> SavedLayout? {
+        let mode = focusMode ?? activeFocusMode
+        if mode != .none,
+           let byFocus = library.layouts.first(where: { $0.focusSchedule?.matchesFocusMode(mode) == true }) {
+            return byFocus
+        }
+        return library.layouts.first(where: { $0.focusSchedule?.matchesHour(hour) == true })
+    }
+
+    /// Activates a macOS Focus Mode in Tidy (triggered from menu bar, `tidy://focus?mode=work`, or Shortcuts.app).
+    @discardableResult
+    func activateFocusMode(_ mode: FocusModeKind, autoApply: Bool = true, currentHour: Int = Calendar.current.component(.hour, from: Date())) -> LayoutApplyExecutionReport? {
+        activeFocusMode = mode
+        if mode == .none {
+            if isScreenBlockingActive {
+                deactivateScreenBlocking()
+            }
+            selectedQuickActionMessage = "Focus Mode cleared."
+            return nil
+        }
+
+        guard let matched = recommendedLayout(forHour: currentHour, focusMode: mode) else {
+            selectedQuickActionMessage = "\(mode.title) active (bind a layout in Focus & Schedule menu to auto-stage)."
+            return nil
+        }
+
+        if let preferredProfile = matched.focusSchedule?.preferredSetupProfile {
+            setActiveSetupProfile(preferredProfile)
+        }
+        selectLayout(id: matched.id, forceDiscardUnsaved: true)
+
+        guard autoApply else {
+            selectedQuickActionMessage = "Recommended for \(mode.title): '\(matched.name)'"
+            return nil
+        }
+
+        let report = applyLayoutImmediately(matched)
+        if matched.focusSchedule?.autoShieldOnFocus == true {
+            activateScreenBlocking()
+        }
+        return report
     }
 
     // MARK: - Guided first-run setup (Phase 6)

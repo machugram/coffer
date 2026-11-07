@@ -1,8 +1,9 @@
-# Technical Field Notes — 11 Non-Obvious macOS WindowServer, Accessibility, Performance & MCP Findings
+# Technical Field Notes — 13 Non-Obvious macOS WindowServer, Accessibility, Performance & MCP Findings
 
 **Project:** Tidy for macOS (Native Swift / SwiftUI Workspace Manager)  
 **Test Hardware:** Apple M3 Pro · 3 Displays (`Built-in Retina XDR` `3024×1964` at `X = 0`, `DELL P2419H (1)` `1920×1080` at `X = -1920`, `DELL P2419H (2)` `1920×1080` at `X = -3840`)  
-**Recovered via:** `/recover-community-findings`
+**Recovered via:** `/recover-community-findings`  
+**Re-recovery audit (2026-11-07):** Mined `git log` commits `9358d1a…112ff0e` plus the current session. Findings 1–11 re-verified against current code; Findings 12–13 are new since the first recovery. Discarded as low-signal: drag-to-swap/rotate assignments, real `NSWorkspace` app icons, guided-setup UI, and the `tidy://` CLI itself (useful features, no naive-vs-real surprise). Current suite: **29 tests, all passing**.
 
 ---
 
@@ -215,12 +216,48 @@ Giving an LLM raw CRUD/coordinate tools forces it to guess rectangle math or ove
 LLMs reason in **task intent and relative spatial relationships** (*"put Simulator beside my active editor during this test, then put everything back"*), whereas GUI models are keyed by static layout IDs and `[0, 1]` coordinate grids.
 
 ### 4. The Fix (`Tidy/Core/MCP/TidyMCPTools.swift`)
-Replaced raw CRUD wrappers with 7 topology-aware, intent-driven primitives in `TidyMCPDispatcher`:
+Replaced raw CRUD wrappers with topology-aware, intent-driven primitives. `TidyMCPTool` defines a 7-tool surface; `TidyMCPDispatcher` currently implements the five below (the enum also declares `tidy_diagnose_layout_fit` and `tidy_snapshot_and_codify` with summaries — no dispatcher methods yet, so we don't claim them as shipped):
 - `tidy_inspect_desktop_topology()` — returns the left-to-right physical monitor map (`orderLeftToRight`, `displayUUID`, `originX/Y`, `visibleApps` per monitor) plus `minimizedAppsInDock`.
-- `tidy_tether_companion_window(anchorApp, companionApp, companionOnRight, companionRatio)` — locates the monitor holding `anchorApp` (`Cursor`), gives it `65%` (`983px` on `1512pt` Retina), unminimizes `companionApp` (`Simulator`) from the Dock into the right `35%` (`529px`), and leaves all other monitors untouched.
+- `tidy_tether_companion_window(anchorApp, companionApp, companionOnRight, companionRatio)` — locates the monitor holding `anchorApp` (`Cursor`), gives it `65%` (`983×957` on the `1512×957` usable Retina frame), unminimizes `companionApp` (`Simulator`) from the Dock into the right `35%` (`529×957`), and leaves all other monitors untouched. Verified in `testMCPDispatcherInspectsTopologyTethersCompanionAndRestoresCheckpoint`: `cursor-1 → (0, 25, 983×957)`, `sim-1 → (983, 25, 529×957)`, restore returns both to `(100, 100, 1200×800)` / `(200, 200, 400×800)`.
 - `tidy_stage_task_workspace(taskName, apps[], onScreen?, primaryRatio?)` — synthesizes a validated gapless partition for 1–4 apps with zero coordinate math from the LLM.
-- `tidy_diagnose_layout_fit(layout, screen)` — pre-checks app `NSWindow.minSize` constraints against target screen pixels.
 - `tidy_focus_session(keepVisibleApps[], shieldOtherDisplays)` — stages apps and raises `ScreenBlockerController` privacy shields before browser recordings or screen shares.
 - `tidy_restore_checkpoint()` — clears shields and restores exact pre-task window frames (`cursor-1`, `sim-1`) in one call.
+
+---
+
+## Finding 12 — A Multi-Monitor Apply That Undoes One Screen at a Time Is Not Undo
+
+### 1. The Naive Assumption
+A workspace spanning two monitors is just a loop: `for layout in perScreenLayouts { apply(layout) }`. Each apply already captures a `LayoutUndoTransaction`, so Undo is handled.
+
+### 2. What Actually Happened in the Wild
+Each `executeConfirmedPlan` returns its *own* undo transaction, and `AppState` stores exactly one (`lastUndoTransaction`). In a naive loop, screen 2's transaction overwrites screen 1's. One click of Undo would restore only the last monitor and strand the first — on a 2-screen rig, half your windows stay tiled. The spanning test rig makes it concrete: Safari `600×500` at `(50, 50)` on the `1512×957` built-in usable frame and Obsidian `800×600` at `(1600, 100)` on a `3440×1415` ultrawide at `X = 1512` must *both* come back, or the feature is a trap.
+
+### 3. The Root Cause
+Undo is a transaction over *window frames*, not over layouts. Composition happens at the `LayoutApplyExecutionReport` level, so prior-frame state has to be merged there — deduplicated by `window.id`, because a window reachable from two expanded screen slices must be restored once, to its original frame, not twice to an intermediate one.
+
+### 4. The Fix (`LayoutApplyCoordinator.swift` — `executeSpanningLayouts`, commit `fa5c6d7`)
+- Expand `secondaryScreenSlices` into synthetic per-screen `SavedLayout`s and run the normal preflight/execute path per screen (no second apply engine).
+- Merge every report's `undoTransaction.priorWindows` into one `combinedPriorWindows`, skipping any `window.id` already captured.
+- Return a single `LayoutUndoTransaction` for the whole span; `nil` only when nothing moved.
+- Verified by `testSpanningWorkspaceAppliesAcrossMultipleMonitorsAndUndoesAllInOneCall`: apply moves `saf-1 → (0, 25, 756×957)` and `obs-1 → (1512, 0, 3440×1415)`; one `undoLastLayoutApplication()` restores both (`restoredCount == 2`).
+
+---
+
+## Finding 13 — "Breathing Gaps" Will Eat Your Gapless Invariant If You Store Them
+
+### 1. The Naive Assumption
+Users want a few points of air between tiled windows. Two obvious implementations: (a) shrink every stored zone rect by the gap, or (b) inset every projected window frame by `gap` on all four sides at apply time.
+
+### 2. What Actually Happened in the Wild
+(a) breaks the core invariant: shrunk zones no longer cover `[0, 1] × [0, 1]`, so `LayoutValidator.validateFullCoverage` (induced-grid midpoint proof, Finding: §7.1 of the playbook) rejects every gapped layout on save *and* on disk load. (b) double-counts every interior boundary: two abutting windows each inset by `10pt` produce a `20pt` gutter inside but only `10pt` at the screen edge — visibly uneven. It also double-shrinks: a `500pt` zone loses `20pt`, not `10pt`.
+
+### 3. The Root Cause
+The gap is a *presentation* property of a projected frame, not a property of the partition. The partition must stay at 100.0% coverage so validation, capture-snapping, and cross-resolution projection stay exact; spacing can only exist in point space, after `NormalizedRect → CGRect` projection onto a concrete `usableFrame`.
+
+### 4. The Fix (`WindowManaging.swift` — `DisplayGeometry.screenRect(for:in:gapPoints:)`, commit `9082f31`)
+- Zones on disk stay gapless; `SavedLayout.windowGapPoints` (clamped `0…24`) is applied only during projection.
+- Per edge: if the zone touches the display boundary (`minX <= 1e-3` / `maxX >= 1 - 1e-3`), inset the full `gap`; on interior edges inset `gap * 0.5`, so two neighbours sum to exactly one gutter.
+- Verified by `testWindowGapPointsAppliesUniformOuterMarginsAndInnerGutter` on a `1000×800` usable frame with `gapPoints: 10`: left half → `(10, 10, 485×780)`, right half → `(505, 10, 485×780)`, interior gutter `505 - 495 = 10pt` — identical to the outer margin.
 
 

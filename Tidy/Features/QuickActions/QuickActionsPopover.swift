@@ -173,19 +173,33 @@ struct QuickActionsPopover: View {
 
             ForEach(appState.layouts) { layout in
                 let targetScreen = layout.resolvedTargetDisplay(for: appState.activeSetupProfile)
+                let isRecommended = (appState.recommendedLayout()?.id == layout.id)
                 HStack(spacing: 8) {
                     Button {
                         appState.selectLayout(id: layout.id)
                         openEditor()
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(layout.name)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text("\(targetScreen.localizedName) · \(layout.zones.count) zones")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                            HStack(spacing: 5) {
+                                Text(layout.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if isRecommended {
+                                    Text("RECOMMENDED NOW")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Color.green.opacity(0.20)))
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                            Text(
+                                "\(targetScreen.localizedName) · \(layout.zones.count)z" +
+                                (layout.focusSchedule?.badgeSummary.map { " · \($0)" } ?? "")
+                            )
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
