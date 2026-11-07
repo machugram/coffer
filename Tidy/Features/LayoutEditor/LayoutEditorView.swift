@@ -558,7 +558,8 @@ struct LayoutEditorView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Color.white.opacity(0.18)))
-                    } else                     if let assignedApp {
+                    } else if let assignedApp {
+                        let titleHint = editor.windowTitleHint(forZone: zone.id)
                         HStack(spacing: 6) {
                             if let icon = AppIconProvider.shared.icon(forBundleIdentifier: assignedApp.bundleIdentifier) {
                                 Image(nsImage: icon)
@@ -568,7 +569,7 @@ struct LayoutEditorView: View {
                                 Image(systemName: "macwindow")
                                     .font(.caption2)
                             }
-                            Text(assignedApp.displayName)
+                            Text(titleHint.map { "\(assignedApp.displayName) · \"\($0)\"" } ?? assignedApp.displayName)
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                         }
@@ -926,6 +927,23 @@ struct LayoutEditorView: View {
 
                 if let selected = editor.selectedZone,
                    editor.assignedApp(forZone: selected.id) != nil {
+                    HStack(spacing: 4) {
+                        Text("Window/Repo:")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        TextField(
+                            "title hint (e.g. door)",
+                            text: Binding(
+                                get: { editor.windowTitleHint(forZone: selected.id) ?? "" },
+                                set: { editor.updateSelectedZoneWindowTitleHint($0) }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption2)
+                        .frame(width: 120)
+                        .help("Optional window title / repo substring hint to disambiguate multiple windows of the same app")
+                    }
+
                     Button("Clear zone") {
                         editor.clearAssignmentInSelectedZone()
                     }

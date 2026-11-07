@@ -110,6 +110,21 @@ struct AssignedApp: Codable, Equatable, Hashable, Sendable {
 struct AppAssignment: Codable, Equatable, Hashable, Sendable {
     var zoneID: String
     var app: AssignedApp
+    /// Optional case-insensitive window title / repo / project substring hint (e.g. `"door"`, `"client-api"`).
+    /// Disambiguates multi-window apps (such as two Cursor or Terminal windows) and allows placing the same app
+    /// in multiple zones when each zone assignment has a distinct hint.
+    var windowTitleHint: String? = nil
+
+    init(
+        zoneID: String,
+        app: AssignedApp,
+        windowTitleHint: String? = nil
+    ) {
+        self.zoneID = zoneID
+        self.app = app
+        let trimmed = windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.windowTitleHint = (trimmed?.isEmpty == false) ? trimmed : nil
+    }
 }
 
 /// Display identity following PRD §8:

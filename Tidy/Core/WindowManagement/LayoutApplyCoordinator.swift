@@ -177,28 +177,72 @@ enum LayoutApplyCoordinator {
             ? []
             : windowManager.enumerateEligibleWindows(bundleIdentifiers: assignedBundles)
         let softFocus = layout.softFocus ?? defaultSoftFocus
+        var claimedWindowIDs = Set<String>()
 
         let items: [ZonePreflightItem] = layout.zones.map { zone in
             if zone.isScreenBlocked {
                 return ZonePreflightItem(zone: zone, status: .screenBlocked)
             }
-            guard let app = ZonePartitionEngine.assignedApp(forZone: zone.id, in: layout) else {
+            guard let assignment = ZonePartitionEngine.assignment(forZone: zone.id, in: layout) else {
                 return ZonePreflightItem(zone: zone, status: .unassigned)
             }
+            let app = assignment.app
 
             let targetFrame = DisplayGeometry.screenRect(
                 for: zone.rect,
                 in: usableFrame,
                 gapPoints: layout.effectiveWindowGapPoints
             )
-            let matchingWindows = allWindows.filter {
+            let appWindows = allWindows.filter {
                 $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+            }
+            let unclaimedAppWindows = appWindows.filter { !claimedWindowIDs.contains($0.id) }
+            let matchingWindows = unclaimedAppWindows.isEmpty ? appWindows : unclaimedAppWindows
+
+            // If the zone specifies a repo/window-title substring hint (e.g. "door"), narrow candidates to matching window titles first.
+            if let hint = assignment.windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !hint.isEmpty {
+                let titleMatches = matchingWindows.filter {
+                    $0.disambiguationLabel.localizedCaseInsensitiveContains(hint)
+                }
+                if titleMatches.count == 1 {
+                    let chosen = titleMatches[0]
+                    claimedWindowIDs.insert(chosen.id)
+                    return ZonePreflightItem(
+                        zone: zone,
+                        status: .matched(window: chosen, targetFrame: targetFrame)
+                    )
+                } else if titleMatches.count > 1 {
+                    let defaultPrimaryID = Self.preferredPrimaryWindow(in: titleMatches)?.id
+                    let rawSelection = ambiguousSelectionsByZoneID[zone.id]
+                    let resolvedSelection: String?
+                    if rawSelection == explicitSkipWindowID {
+                        resolvedSelection = nil
+                    } else if let rawSelection, matchingWindows.contains(where: { $0.id == rawSelection }) {
+                        resolvedSelection = rawSelection
+                    } else {
+                        resolvedSelection = defaultPrimaryID
+                    }
+                    if let resolvedSelection {
+                        claimedWindowIDs.insert(resolvedSelection)
+                    }
+                    return ZonePreflightItem(
+                        zone: zone,
+                        status: .ambiguous(
+                            app: app,
+                            candidates: titleMatches,
+                            selectedWindowID: resolvedSelection,
+                            targetFrame: targetFrame
+                        )
+                    )
+                }
             }
 
             switch matchingWindows.count {
             case 0:
                 return ZonePreflightItem(zone: zone, status: .missingAppOrWindow(app: app))
             case 1:
+                claimedWindowIDs.insert(matchingWindows[0].id)
                 return ZonePreflightItem(
                     zone: zone,
                     status: .matched(window: matchingWindows[0], targetFrame: targetFrame)
@@ -206,21 +250,19 @@ enum LayoutApplyCoordinator {
             default:
                 // Default to the largest non-minimized window of the app (or largest minimized window if all are minimized)
                 // so applying works out of the box while still surfacing all candidates in the preflight picker.
-                let defaultPrimaryID = matchingWindows.max { a, b in
-                    if a.isMinimized != b.isMinimized {
-                        return a.isMinimized && !b.isMinimized
-                    }
-                    return (a.frame.width * a.frame.height) < (b.frame.width * b.frame.height)
-                }?.id ?? matchingWindows.first?.id
+                let defaultPrimaryID = Self.preferredPrimaryWindow(in: matchingWindows)?.id
 
                 let rawSelection = ambiguousSelectionsByZoneID[zone.id]
                 let resolvedSelection: String?
                 if rawSelection == explicitSkipWindowID {
                     resolvedSelection = nil
-                } else if let rawSelection, matchingWindows.contains(where: { $0.id == rawSelection }) {
+                } else if let rawSelection, appWindows.contains(where: { $0.id == rawSelection }) {
                     resolvedSelection = rawSelection
                 } else {
                     resolvedSelection = defaultPrimaryID
+                }
+                if let resolvedSelection {
+                    claimedWindowIDs.insert(resolvedSelection)
                 }
 
                 return ZonePreflightItem(
@@ -503,11 +545,20 @@ enum LayoutApplyCoordinator {
             }
         }
 
-        return LayoutUndoExecutionReport(
+            return LayoutUndoExecutionReport(
             layoutName: transaction.layoutName,
             restoredCount: restoredCount,
             unavailableWindowApps: unavailableApps,
             failedOutcomes: failedOutcomes
         )
+    }
+
+    private static func preferredPrimaryWindow(in candidates: [DiscoveredWindow]) -> DiscoveredWindow? {
+        candidates.max { a, b in
+            if a.isMinimized != b.isMinimized {
+                return a.isMinimized && !b.isMinimized
+            }
+            return (a.frame.width * a.frame.height) < (b.frame.width * b.frame.height)
+        } ?? candidates.first
     }
 }

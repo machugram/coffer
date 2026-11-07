@@ -125,7 +125,7 @@ enum LayoutValidator {
     static func validateAssignments(_ assignments: [AppAssignment], zones: [LayoutZone]) throws {
         let validZoneIDs = Set(zones.map(\.id))
         var occupiedZones = Set<String>()
-        var assignedApps = Set<String>()
+        var assignmentsByBundle: [String: [AppAssignment]] = [:]
 
         for assignment in assignments {
             guard validZoneIDs.contains(assignment.zoneID) else {
@@ -140,8 +140,21 @@ enum LayoutValidator {
                 throw LayoutValidationError.emptyBundleIdentifier(zoneID: assignment.zoneID)
             }
             let normalizedBundleID = bundleID.lowercased()
-            guard assignedApps.insert(normalizedBundleID).inserted else {
-                throw LayoutValidationError.duplicateAppAssignment(bundleIdentifier: bundleID)
+            assignmentsByBundle[normalizedBundleID, default: []].append(assignment)
+        }
+
+        // One app may occupy multiple zones only when every assignment for that app has a distinct non-empty `windowTitleHint`.
+        for (_, group) in assignmentsByBundle where group.count > 1 {
+            let bundleID = group[0].app.bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            var seenHints = Set<String>()
+            for item in group {
+                guard let rawHint = item.windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawHint.isEmpty else {
+                    throw LayoutValidationError.duplicateAppAssignment(bundleIdentifier: bundleID)
+                }
+                guard seenHints.insert(rawHint.lowercased()).inserted else {
+                    throw LayoutValidationError.duplicateAppAssignment(bundleIdentifier: bundleID)
+                }
             }
         }
     }

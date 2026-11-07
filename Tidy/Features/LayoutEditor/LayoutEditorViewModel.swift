@@ -397,6 +397,16 @@ final class LayoutEditorViewModel {
         ZonePartitionEngine.assignedApp(forZone: zoneID, in: draft)
     }
 
+    func windowTitleHint(forZone zoneID: String) -> String? {
+        ZonePartitionEngine.assignment(forZone: zoneID, in: draft)?.windowTitleHint
+    }
+
+    func updateSelectedZoneWindowTitleHint(_ hint: String) {
+        guard let zoneID = selectedZone?.id else { return }
+        ZonePartitionEngine.setWindowTitleHint(hint, forZone: zoneID, in: &draft)
+        draft.updatedAt = Date()
+    }
+
     func assignedZone(forApp bundleIdentifier: String) -> LayoutZone? {
         ZonePartitionEngine.assignedZone(forApp: bundleIdentifier, in: draft)
     }

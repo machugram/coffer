@@ -474,19 +474,49 @@ enum ZonePartitionEngine {
         layout.assignments = preserved
     }
 
-    // MARK: - App assignments (one app per zone, one zone per app)
+    // MARK: - App assignments (one app per zone; multi-zone same-app allowed when disambiguated by windowTitleHint)
 
-    static func assignApp(_ app: AssignedApp, toZone zoneID: String, in layout: inout SavedLayout) {
+    static func assignApp(
+        _ app: AssignedApp,
+        toZone zoneID: String,
+        windowTitleHint: String? = nil,
+        in layout: inout SavedLayout
+    ) {
         guard layout.zones.contains(where: { $0.id == zoneID }) else { return }
         let normalizedBundleID = app.bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedBundleID.isEmpty else { return }
+        let normalizedHint = windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasHint = (normalizedHint?.isEmpty == false)
 
-        // Clear any previous zone holding this app and any previous app in `zoneID`.
-        layout.assignments.removeAll {
-            $0.zoneID == zoneID ||
-            $0.app.bundleIdentifier.lowercased() == normalizedBundleID
+        // Clear any previous app in `zoneID`, and clear other zones holding this app unless both have distinct non-empty windowTitleHints.
+        layout.assignments.removeAll { existing in
+            if existing.zoneID == zoneID {
+                return true
+            }
+            guard existing.app.bundleIdentifier.lowercased() == normalizedBundleID else {
+                return false
+            }
+            guard hasHint,
+                  let existingHint = existing.windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !existingHint.isEmpty,
+                  existingHint.caseInsensitiveCompare(normalizedHint ?? "") != .orderedSame else {
+                return true
+            }
+            return false
         }
-        layout.assignments.append(AppAssignment(zoneID: zoneID, app: app))
+        layout.assignments.append(
+            AppAssignment(zoneID: zoneID, app: app, windowTitleHint: normalizedHint)
+        )
+    }
+
+    static func setWindowTitleHint(
+        _ hint: String?,
+        forZone zoneID: String,
+        in layout: inout SavedLayout
+    ) {
+        guard let idx = layout.assignments.firstIndex(where: { $0.zoneID == zoneID }) else { return }
+        let trimmed = hint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        layout.assignments[idx].windowTitleHint = (trimmed?.isEmpty == false) ? trimmed : nil
     }
 
     static func clearAssignment(inZone zoneID: String, in layout: inout SavedLayout) {
@@ -496,6 +526,10 @@ enum ZonePartitionEngine {
     static func unassignApp(bundleIdentifier: String, in layout: inout SavedLayout) {
         let key = bundleIdentifier.lowercased()
         layout.assignments.removeAll { $0.app.bundleIdentifier.lowercased() == key }
+    }
+
+    static func assignment(forZone zoneID: String, in layout: SavedLayout) -> AppAssignment? {
+        layout.assignments.first(where: { $0.zoneID == zoneID })
     }
 
     static func assignedApp(forZone zoneID: String, in layout: SavedLayout) -> AssignedApp? {
@@ -510,7 +544,7 @@ enum ZonePartitionEngine {
         return layout.zones.first(where: { $0.id == zoneID })
     }
 
-    /// Swaps the app assignments of `firstZoneID` and `secondZoneID` (preserving the 1-app-per-zone invariant).
+    /// Swaps the app assignments of `firstZoneID` and `secondZoneID` (preserving `windowTitleHint` and any per-zone metadata).
     static func swapAssignments(
         firstZoneID: String,
         secondZoneID: String,
@@ -521,15 +555,17 @@ enum ZonePartitionEngine {
               layout.zones.contains(where: { $0.id == secondZoneID }) else {
             return
         }
-        let firstApp = assignedApp(forZone: firstZoneID, in: layout)
-        let secondApp = assignedApp(forZone: secondZoneID, in: layout)
+        let firstAssignment = assignment(forZone: firstZoneID, in: layout)
+        let secondAssignment = assignment(forZone: secondZoneID, in: layout)
 
         layout.assignments.removeAll { $0.zoneID == firstZoneID || $0.zoneID == secondZoneID }
-        if let firstApp {
-            layout.assignments.append(AppAssignment(zoneID: secondZoneID, app: firstApp))
+        if var first = firstAssignment {
+            first.zoneID = secondZoneID
+            layout.assignments.append(first)
         }
-        if let secondApp {
-            layout.assignments.append(AppAssignment(zoneID: firstZoneID, app: secondApp))
+        if var second = secondAssignment {
+            second.zoneID = firstZoneID
+            layout.assignments.append(second)
         }
     }
 
@@ -543,8 +579,8 @@ enum ZonePartitionEngine {
             return false
         }
 
-        let currentApps: [AssignedApp?] = eligibleZones.map { assignedApp(forZone: $0.id, in: layout) }
-        guard currentApps.contains(where: { $0 != nil }) else {
+        let currentAssignments: [AppAssignment?] = eligibleZones.map { assignment(forZone: $0.id, in: layout) }
+        guard currentAssignments.contains(where: { $0 != nil }) else {
             return false
         }
 
@@ -553,8 +589,9 @@ enum ZonePartitionEngine {
 
         for (idx, zone) in eligibleZones.enumerated() {
             let sourceIdx = (idx - 1 + eligibleZones.count) % eligibleZones.count
-            if let app = currentApps[sourceIdx] {
-                layout.assignments.append(AppAssignment(zoneID: zone.id, app: app))
+            if var moved = currentAssignments[sourceIdx] {
+                moved.zoneID = zone.id
+                layout.assignments.append(moved)
             }
         }
         return true

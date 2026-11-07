@@ -66,6 +66,26 @@ final class LayoutValidationAndStoreTests: XCTestCase {
         }
     }
 
+    func testAllowsSameAppInMultipleZonesWhenDisambiguatedByWindowTitleHint() throws {
+        var layout = SavedLayout.starterTwoColumn()
+        let cursor = AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor")
+        ZonePartitionEngine.assignApp(cursor, toZone: "zone-left", windowTitleHint: "door", in: &layout)
+        ZonePartitionEngine.assignApp(cursor, toZone: "zone-right", windowTitleHint: "client-api", in: &layout)
+
+        XCTAssertEqual(layout.assignments.count, 2)
+        XCTAssertNoThrow(try LayoutValidator.validate(layout))
+
+        // Duplicate identical hints for the same app are still rejected.
+        var duplicateHintsLayout = layout
+        duplicateHintsLayout.assignments[1].windowTitleHint = "DOOR"
+        XCTAssertThrowsError(try LayoutValidator.validate(duplicateHintsLayout)) { error in
+            XCTAssertEqual(
+                error as? LayoutValidationError,
+                .duplicateAppAssignment(bundleIdentifier: "com.todesktop.230313mzl4w4u92")
+            )
+        }
+    }
+
     // MARK: - Config store persistence & dotfiles behavior
 
     func testCreateRenameDuplicateDeleteRoundTrip() throws {

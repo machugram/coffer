@@ -541,4 +541,53 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(state.activeSetupProfile, .work)
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 1512, y: 0, width: 1720, height: 1415))
     }
+
+    func testMultiWindowRepoTitleHintMatchesDistinctWindowsOfSameAppAcrossZones() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        let cursor = AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor")
+        var layout = SavedLayout.starterTwoColumn(id: "dual-repo", name: "Dual Repo", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(cursor, toZone: "zone-left", windowTitleHint: "door", in: &layout)
+        ZonePartitionEngine.assignApp(cursor, toZone: "zone-right", windowTitleHint: "payments-api", in: &layout)
+        try state.saveLayout(layout)
+
+        fake.windows = [
+            DiscoveredWindow(
+                id: "cursor-payments",
+                processIdentifier: 501,
+                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
+                appDisplayName: "Cursor",
+                disambiguationLabel: "main.go — payments-api (1200×800)",
+                frame: CGRect(x: 100, y: 100, width: 1200, height: 800),
+                isFrontmostApp: false
+            ),
+            DiscoveredWindow(
+                id: "cursor-door",
+                processIdentifier: 501,
+                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
+                appDisplayName: "Cursor",
+                disambiguationLabel: "AppState.swift — door (1200×800)",
+                frame: CGRect(x: 200, y: 100, width: 1200, height: 800),
+                isFrontmostApp: true
+            ),
+            DiscoveredWindow(
+                id: "cursor-scratch",
+                processIdentifier: 501,
+                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
+                appDisplayName: "Cursor",
+                disambiguationLabel: "scratchpad (900×700)",
+                frame: CGRect(x: 300, y: 100, width: 900, height: 700),
+                isFrontmostApp: false
+            ),
+        ]
+
+        // Apply places `cursor-door` in the left zone and `cursor-payments` in the right zone without ambiguity or collision!
+        let report = try XCTUnwrap(state.applyLayoutImmediately(layout))
+        XCTAssertEqual(report.movedOutcomes.count, 2)
+        XCTAssertEqual(fake.movedFrames["cursor-door"], CGRect(x: 0, y: 25, width: 756, height: 957))
+        XCTAssertEqual(fake.movedFrames["cursor-payments"], CGRect(x: 756, y: 25, width: 756, height: 957))
+        XCTAssertNil(fake.movedFrames["cursor-scratch"])
+    }
 }
