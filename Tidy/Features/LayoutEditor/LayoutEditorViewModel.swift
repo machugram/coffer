@@ -407,6 +407,16 @@ final class LayoutEditorViewModel {
         draft.updatedAt = Date()
     }
 
+    func launchTarget(forZone zoneID: String) -> String? {
+        ZonePartitionEngine.assignment(forZone: zoneID, in: draft)?.launchTarget
+    }
+
+    func updateSelectedZoneLaunchTarget(_ target: String) {
+        guard let zoneID = selectedZone?.id else { return }
+        ZonePartitionEngine.setLaunchTarget(target, forZone: zoneID, in: &draft)
+        draft.updatedAt = Date()
+    }
+
     func assignedZone(forApp bundleIdentifier: String) -> LayoutZone? {
         ZonePartitionEngine.assignedZone(forApp: bundleIdentifier, in: draft)
     }

@@ -590,4 +590,47 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(fake.movedFrames["cursor-payments"], CGRect(x: 756, y: 25, width: 756, height: 957))
         XCTAssertNil(fake.movedFrames["cursor-scratch"])
     }
+
+    func testColdStartPreflightNeverAutoLaunchesByDefaultAndExplicitLaunchOpensConfiguredTargets() throws {
+        let store = TidyConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        let cursor = AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor")
+        let safari = AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari")
+        var layout = SavedLayout.starterTwoColumn(id: "cold-start", name: "Cold Start", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(
+            cursor,
+            toZone: "zone-left",
+            windowTitleHint: "door",
+            launchTarget: "~/Documents/door",
+            in: &layout
+        )
+        ZonePartitionEngine.assignApp(
+            safari,
+            toZone: "zone-right",
+            launchTarget: "http://localhost:3000",
+            in: &layout
+        )
+        try state.saveLayout(layout)
+
+        // Start with 0 open windows (post-reboot Monday morning state).
+        fake.windows = []
+
+        // 1) Normal preflight & default apply NEVER auto-launch closed apps.
+        state.beginApplyPreflight(for: layout)
+        XCTAssertEqual(state.activePreflightPlan?.missingApps.count, 2)
+        XCTAssertTrue(fake.launchedApps.isEmpty)
+
+        // 2) Clicking "Launch Missing Apps" in preflight explicitly launches both apps with their configured repo/URL targets and refreshes the plan.
+        let launched = state.launchMissingAppsInPreflight()
+        XCTAssertEqual(launched, 2)
+        XCTAssertEqual(fake.launchedApps.count, 2)
+        XCTAssertEqual(fake.launchedApps[0].launchTarget, "~/Documents/door")
+        XCTAssertEqual(fake.launchedApps[1].launchTarget, "http://localhost:3000")
+        XCTAssertEqual(state.activePreflightPlan?.plannedMoveCount, 2)
+
+        let report = try XCTUnwrap(state.confirmAndExecutePreflight())
+        XCTAssertEqual(report.movedOutcomes.count, 2)
+    }
 }

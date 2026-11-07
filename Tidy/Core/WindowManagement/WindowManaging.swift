@@ -191,11 +191,18 @@ protocol WindowManaging {
     func focusedEligibleWindow() -> DiscoveredWindow?
     func setWindowFrame(_ window: DiscoveredWindow, to targetFrame: CGRect) -> WindowMoveOutcome
     func bringApplicationToFront(processIdentifier: pid_t)
+    @discardableResult
+    func launchApplicationIfNeeded(bundleIdentifier: String, launchTarget: String?) -> Bool
 }
 
 extension WindowManaging {
     func enumerateEligibleWindows() -> [DiscoveredWindow] {
         enumerateEligibleWindows(bundleIdentifiers: nil)
+    }
+
+    @discardableResult
+    func launchApplicationIfNeeded(bundleIdentifier: String, launchTarget: String?) -> Bool {
+        false
     }
 }
 
@@ -510,6 +517,31 @@ final class AccessibilityWindowAdapter: WindowManaging {
         if let app = NSRunningApplication(processIdentifier: processIdentifier) {
             app.activate(options: [.activateAllWindows])
         }
+    }
+
+    @discardableResult
+    func launchApplicationIfNeeded(bundleIdentifier: String, launchTarget: String?) -> Bool {
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
+            return false
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+
+        if let rawTarget = launchTarget?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawTarget.isEmpty {
+            let targetURL: URL
+            if let url = URL(string: rawTarget), let scheme = url.scheme, !scheme.isEmpty {
+                targetURL = url
+            } else {
+                let expandedPath = NSString(string: rawTarget).expandingTildeInPath
+                targetURL = URL(fileURLWithPath: expandedPath)
+            }
+            NSWorkspace.shared.open([targetURL], withApplicationAt: appURL, configuration: config, completionHandler: nil)
+            return true
+        }
+
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config, completionHandler: nil)
+        return true
     }
 
     // MARK: - Private AX & CGWindow helpers

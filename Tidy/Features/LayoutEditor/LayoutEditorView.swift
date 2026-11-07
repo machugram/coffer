@@ -940,8 +940,23 @@ struct LayoutEditorView: View {
                         )
                         .textFieldStyle(.roundedBorder)
                         .font(.caption2)
-                        .frame(width: 120)
+                        .frame(width: 110)
                         .help("Optional window title / repo substring hint to disambiguate multiple windows of the same app")
+
+                        Text("Launch:")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        TextField(
+                            "~/path or URL",
+                            text: Binding(
+                                get: { editor.launchTarget(forZone: selected.id) ?? "" },
+                                set: { editor.updateSelectedZoneLaunchTarget($0) }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption2)
+                        .frame(width: 115)
+                        .help("Optional folder path or URL opened when clicking 'Launch Missing Apps' in preflight")
                     }
 
                     Button("Clear zone") {

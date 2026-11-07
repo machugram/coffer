@@ -425,8 +425,12 @@ final class AppState {
 
     /// Direct one-click apply from the editor or menu bar:
     /// Auto-selects the primary/largest window when an app has multiple windows and executes immediately with full Undo capture.
+    /// Never launches closed apps unless `launchMissingApps == true` (opt-in via `tidy://apply?launch=true` or `--launch`).
     @discardableResult
-    func applyLayoutImmediately(_ layout: SavedLayout? = nil) -> LayoutApplyExecutionReport? {
+    func applyLayoutImmediately(
+        _ layout: SavedLayout? = nil,
+        launchMissingApps: Bool = false
+    ) -> LayoutApplyExecutionReport? {
         let targetLayout: SavedLayout
         if let layout {
             targetLayout = layout
@@ -443,6 +447,10 @@ final class AppState {
             editor.errorBanner = msg
             selectedQuickActionMessage = msg
             return nil
+        }
+
+        if launchMissingApps {
+            launchMissingAssignedApps(in: targetLayout)
         }
 
         // If the layout has `secondaryScreenSlices`, execute across all spanned screens in one atomic transaction.
@@ -588,6 +596,67 @@ final class AppState {
 
     func cancelApplyPreflight() {
         activePreflightPlan = nil
+    }
+
+    /// Explicitly launches missing assigned apps from the preflight sheet (opening any configured `launchTarget` repo/URL)
+    /// and refreshes `activePreflightPlan` in place without auto-launching during normal apply.
+    @discardableResult
+    func launchMissingAppsInPreflight() -> Int {
+        guard let plan = activePreflightPlan else { return 0 }
+        let count = launchMissingAssignedApps(in: plan.layout)
+        var selections: [String: String] = [:]
+        for item in plan.items {
+            if case .ambiguous(_, _, let selectedID, _) = item.status, let selectedID {
+                selections[item.zone.id] = selectedID
+            }
+        }
+        var rebuilt = LayoutApplyCoordinator.buildPreflightPlan(
+            for: plan.layout,
+            profile: plan.profile,
+            defaultSoftFocus: plan.softFocusEnabled,
+            windowManager: windowManager,
+            selectedFallbackDisplay: plan.userSelectedFallbackDisplay,
+            ambiguousSelectionsByZoneID: selections
+        )
+        rebuilt.rememberFallbackChoice = plan.rememberFallbackChoice
+        activePreflightPlan = rebuilt
+        return count
+    }
+
+    @discardableResult
+    private func launchMissingAssignedApps(in layout: SavedLayout) -> Int {
+        let assignedBundles = Set(layout.assignments.map { $0.app.bundleIdentifier.lowercased() })
+        guard !assignedBundles.isEmpty else { return 0 }
+        let openWindows = windowManager.enumerateEligibleWindows(bundleIdentifiers: assignedBundles)
+        let openBundles = Set(openWindows.map { $0.bundleIdentifier.lowercased() })
+
+        var launchedCount = 0
+        for assignment in layout.assignments {
+            let bundleKey = assignment.app.bundleIdentifier.lowercased()
+            let needsLaunch: Bool = {
+                if !openBundles.contains(bundleKey) {
+                    return true
+                }
+                if let hint = assignment.windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !hint.isEmpty {
+                    let hasMatchingWindow = openWindows.contains {
+                        $0.bundleIdentifier.lowercased() == bundleKey &&
+                        $0.disambiguationLabel.localizedCaseInsensitiveContains(hint)
+                    }
+                    return !hasMatchingWindow && assignment.launchTarget != nil
+                }
+                return false
+            }()
+
+            if needsLaunch,
+               windowManager.launchApplicationIfNeeded(
+                   bundleIdentifier: assignment.app.bundleIdentifier,
+                   launchTarget: assignment.launchTarget
+               ) {
+                launchedCount += 1
+            }
+        }
+        return launchedCount
     }
 
     @discardableResult

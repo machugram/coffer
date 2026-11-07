@@ -31,6 +31,7 @@ final class FakeWindowManager: WindowManaging {
     var simulatedRejection: WindowMoveOutcome?
     var minimumWidthByWindowID: [String: CGFloat] = [:]
     private(set) var movedFrames: [String: CGRect] = [:]
+    private(set) var launchedApps: [(bundleIdentifier: String, launchTarget: String?)] = []
     private(set) var lastRequestedBundleFilter: Set<String>?
     private(set) var totalWindowsScanned = 0
 
@@ -66,6 +67,27 @@ final class FakeWindowManager: WindowManaging {
     }
 
     func bringApplicationToFront(processIdentifier: pid_t) {}
+
+    @discardableResult
+    func launchApplicationIfNeeded(bundleIdentifier: String, launchTarget: String?) -> Bool {
+        guard trusted else { return false }
+        launchedApps.append((bundleIdentifier: bundleIdentifier, launchTarget: launchTarget))
+        let index = windows.count + 1
+        let spawnedID = "launched-\(index)-\(bundleIdentifier)"
+        let label = launchTarget.map { "\(bundleIdentifier) — \($0)" } ?? bundleIdentifier
+        windows.append(
+            DiscoveredWindow(
+                id: spawnedID,
+                processIdentifier: pid_t(900 + index),
+                bundleIdentifier: bundleIdentifier,
+                appDisplayName: bundleIdentifier,
+                disambiguationLabel: label,
+                frame: CGRect(x: 80, y: 80, width: 900, height: 650),
+                isFrontmostApp: true
+            )
+        )
+        return true
+    }
 }
 
 @MainActor

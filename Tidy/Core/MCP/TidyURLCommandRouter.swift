@@ -32,6 +32,7 @@ enum TidyURLCommandRouter {
         case "apply":
             let pathName = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             let targetName = param("name") ?? (pathName.isEmpty ? nil : pathName)
+            let launchFlag = (param("launch")?.lowercased() == "true" || param("launch") == "1")
             if let targetName,
                let matched = appState.layouts.first(where: {
                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -39,10 +40,10 @@ enum TidyURLCommandRouter {
                    $0.id.caseInsensitiveCompare(targetName) == .orderedSame
                }) {
                 appState.selectLayout(id: matched.id, forceDiscardUnsaved: true)
-                _ = appState.applyLayoutImmediately(matched)
+                _ = appState.applyLayoutImmediately(matched, launchMissingApps: launchFlag)
                 return true
             }
-            _ = appState.applyLayoutImmediately()
+            _ = appState.applyLayoutImmediately(launchMissingApps: launchFlag)
             return true
 
         case "span":

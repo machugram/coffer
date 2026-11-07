@@ -480,6 +480,7 @@ enum ZonePartitionEngine {
         _ app: AssignedApp,
         toZone zoneID: String,
         windowTitleHint: String? = nil,
+        launchTarget: String? = nil,
         in layout: inout SavedLayout
     ) {
         guard layout.zones.contains(where: { $0.id == zoneID }) else { return }
@@ -505,7 +506,12 @@ enum ZonePartitionEngine {
             return false
         }
         layout.assignments.append(
-            AppAssignment(zoneID: zoneID, app: app, windowTitleHint: normalizedHint)
+            AppAssignment(
+                zoneID: zoneID,
+                app: app,
+                windowTitleHint: normalizedHint,
+                launchTarget: launchTarget
+            )
         )
     }
 
@@ -517,6 +523,16 @@ enum ZonePartitionEngine {
         guard let idx = layout.assignments.firstIndex(where: { $0.zoneID == zoneID }) else { return }
         let trimmed = hint?.trimmingCharacters(in: .whitespacesAndNewlines)
         layout.assignments[idx].windowTitleHint = (trimmed?.isEmpty == false) ? trimmed : nil
+    }
+
+    static func setLaunchTarget(
+        _ target: String?,
+        forZone zoneID: String,
+        in layout: inout SavedLayout
+    ) {
+        guard let idx = layout.assignments.firstIndex(where: { $0.zoneID == zoneID }) else { return }
+        let trimmed = target?.trimmingCharacters(in: .whitespacesAndNewlines)
+        layout.assignments[idx].launchTarget = (trimmed?.isEmpty == false) ? trimmed : nil
     }
 
     static func clearAssignment(inZone zoneID: String, in layout: inout SavedLayout) {

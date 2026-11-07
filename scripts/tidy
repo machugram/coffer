@@ -16,16 +16,30 @@ shift || true
 
 case "$cmd" in
   apply)
-    name="${1:-}"
-    profile="${2:-}"
+    name=""
+    profile=""
+    launch=""
+    for arg in "$@"; do
+      case "$arg" in
+        --launch|-l) launch="true" ;;
+        regular|work) profile="$arg" ;;
+        *) [[ -z "$name" ]] && name="$arg" ;;
+      esac
+    done
     url="tidy://apply"
-    if [[ -n "$name" && -n "$profile" ]]; then
-      open -g "${url}?name=${name}&profile=${profile}"
-    elif [[ -n "$name" ]]; then
-      open -g "${url}?name=${name}"
-    else
-      open -g "$url"
+    sep="?"
+    if [[ -n "$name" ]]; then
+      url="${url}${sep}name=${name}"
+      sep="&"
     fi
+    if [[ -n "$profile" ]]; then
+      url="${url}${sep}profile=${profile}"
+      sep="&"
+    fi
+    if [[ -n "$launch" ]]; then
+      url="${url}${sep}launch=true"
+    fi
+    open -g "$url"
     ;;
   span)
     profile="${1:-}"

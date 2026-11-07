@@ -114,16 +114,22 @@ struct AppAssignment: Codable, Equatable, Hashable, Sendable {
     /// Disambiguates multi-window apps (such as two Cursor or Terminal windows) and allows placing the same app
     /// in multiple zones when each zone assignment has a distinct hint.
     var windowTitleHint: String? = nil
+    /// Optional local folder/repo path (e.g. `"~/Documents/door"`) or URL (e.g. `"http://localhost:3000"`)
+    /// opened when explicitly launching missing apps from preflight or `tidy apply --launch`.
+    var launchTarget: String? = nil
 
     init(
         zoneID: String,
         app: AssignedApp,
-        windowTitleHint: String? = nil
+        windowTitleHint: String? = nil,
+        launchTarget: String? = nil
     ) {
         self.zoneID = zoneID
         self.app = app
-        let trimmed = windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.windowTitleHint = (trimmed?.isEmpty == false) ? trimmed : nil
+        let trimmedHint = windowTitleHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.windowTitleHint = (trimmedHint?.isEmpty == false) ? trimmedHint : nil
+        let trimmedTarget = launchTarget?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.launchTarget = (trimmedTarget?.isEmpty == false) ? trimmedTarget : nil
     }
 }
 

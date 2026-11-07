@@ -164,12 +164,16 @@ struct ApplyPreflightSheetView: View {
                 }
 
             case .missingAppOrWindow(let app):
+                let launchTarget = ZonePartitionEngine.assignment(forZone: item.zone.id, in: appState.activePreflightPlan?.layout ?? .starterTwoColumn())?.launchTarget
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                    Text("\(app.displayName) is not running or has no open window (Tidy will not auto-launch it)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        launchTarget.map { "\(app.displayName) not open (target: \($0))" }
+                        ?? "\(app.displayName) is not running or has no open window"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
 
             case .ambiguous(let app, let candidates, let selectedID, _):
@@ -236,6 +240,15 @@ struct ApplyPreflightSheetView: View {
                 dismiss()
             }
             .keyboardShortcut(.cancelAction)
+
+            if !plan.missingApps.isEmpty {
+                Button {
+                    appState.launchMissingAppsInPreflight()
+                } label: {
+                    Label("Launch Missing Apps (\(plan.missingApps.count))", systemImage: "arrow.up.forward.app")
+                }
+                .help("Explicitly launch closed apps in this layout (and open any configured repo path or URL)")
+            }
 
             Spacer()
 
