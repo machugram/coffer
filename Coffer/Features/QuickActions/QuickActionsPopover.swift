@@ -212,29 +212,16 @@ struct QuickActionsPopover: View {
 
     private var quickSnapStrip: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("SNAP FOCUSED WINDOW")
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 3) {
-                ForEach(QuickPlacement.allCases) { placement in
-                    Button {
-                        appState.performQuickPlacement(placement)
-                    } label: {
-                        Image(systemName: placement.systemImage)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(Color.primary.opacity(0.05))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help(placement.title)
-                }
+            HStack(spacing: 4) {
+                Text("SNAP")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("⌃⌥")
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.tertiary)
             }
+
+            QuickSnapKeys()
         }
     }
 
@@ -318,6 +305,39 @@ struct QuickActionsPopover: View {
     }
 }
 
+/// Icon plus the distinguishing ⌃⌥ key. The modifier chord is shared, so the menu shows it once.
+struct QuickSnapKeys: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(QuickPlacement.allCases) { placement in
+                Button {
+                    appState.performQuickPlacement(placement)
+                } label: {
+                    VStack(spacing: 0) {
+                        Image(systemName: placement.systemImage)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(height: 16)
+                        Text(placement.keyCap)
+                            .font(.system(size: 8, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("\(placement.title) (\(placement.commandKeys))")
+            }
+        }
+    }
+}
+
 enum QuickPlacement: String, CaseIterable, Identifiable, Sendable {
     case leftHalf
     case rightHalf
@@ -372,4 +392,36 @@ enum QuickPlacement: String, CaseIterable, Identifiable, Sendable {
         case .centered: return "rectangle.center.inset.filled"
         }
     }
+
+    /// Stored chord. Control+Option leaves Mission Control’s Control+arrows and each app’s ⌘ keys alone.
+    var chord: String {
+        switch self {
+        case .leftHalf: return "ctrl+opt+left"
+        case .rightHalf: return "ctrl+opt+right"
+        case .topHalf: return "ctrl+opt+up"
+        case .bottomHalf: return "ctrl+opt+down"
+        case .topLeft: return "ctrl+opt+u"
+        case .topRight: return "ctrl+opt+i"
+        case .bottomLeft: return "ctrl+opt+j"
+        case .bottomRight: return "ctrl+opt+k"
+        case .centered: return "ctrl+opt+c"
+        }
+    }
+
+    /// The key that distinguishes this snap. The menu prints ⌃⌥ once beside the row.
+    var keyCap: String {
+        switch self {
+        case .leftHalf: return "←"
+        case .rightHalf: return "→"
+        case .topHalf: return "↑"
+        case .bottomHalf: return "↓"
+        case .topLeft: return "U"
+        case .topRight: return "I"
+        case .bottomLeft: return "J"
+        case .bottomRight: return "K"
+        case .centered: return "C"
+        }
+    }
+
+    var commandKeys: String { "⌃⌥\(keyCap)" }
 }

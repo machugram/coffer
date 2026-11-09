@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
 """
-coffer-mcp — Local Model Context Protocol (MCP) stdio JSON-RPC 2.0 server for Coffer for macOS.
+coffer-mcp — Window-manager MCP server for Coffer.
 
-Exposes Coffer's 8 spatial workspace tools to Cursor, Claude Code, Codex, and Windsurf:
-  - coffer_inspect_desktop_topology
-  - coffer_stage_task_workspace
-  - coffer_tether_companion_window
-  - coffer_project_to_airplay_tv
-  - coffer_diagnose_layout_fit
-  - coffer_focus_session
-  - coffer_snapshot_and_codify
-  - coffer_restore_checkpoint
-
-Reads ~/.config/coffer/ directly and triggers Coffer.app via coffer:// URL commands.
+Licensed under LICENSE. Five tools: inspect the desk, check a layout, save one,
+start a Focus mode, and undo. Tether, stage, AirPlay, titled window lists, and
+one-call placement are scripts/coffer-mcp-agent under LICENSE-AGENT.
 """
 
 import json
@@ -36,48 +28,6 @@ TOOLS = [
         "name": "coffer_inspect_desktop_topology",
         "description": "Returns the active Regular/Work setup profile, saved workspaces in ~/.config/coffer/, and target display mappings.",
         "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "coffer_tether_companion_window",
-        "description": "Docks a companion app (Simulator, Safari, Terminal) beside the active anchor app (e.g. Cursor) at a chosen split ratio.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "anchorBundleID": {"type": "string", "default": "com.todesktop.230313mzl4w4u92"},
-                "companionBundleID": {"type": "string"},
-                "companionRatio": {"type": "number", "default": 0.35},
-                "companionOnRight": {"type": "boolean", "default": True},
-            },
-            "required": ["companionBundleID"],
-        },
-    },
-    {
-        "name": "coffer_stage_task_workspace",
-        "description": "Stages 1-4 apps into a validated gapless partition without requiring coordinate math from the agent.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "taskName": {"type": "string"},
-                "bundleIDs": {"type": "array", "items": {"type": "string"}},
-                "primaryRatio": {"type": "number", "default": 0.55},
-                "screen": {"type": "string", "description": "Optional target display name or 'airplay' / 'tv'."},
-            },
-            "required": ["taskName", "bundleIDs"],
-        },
-    },
-    {
-        "name": "coffer_project_to_airplay_tv",
-        "description": "Beams/stages 1-4 apps (Safari preview, Simulator, logs, dashboards, or slides) onto an AirPlay TV, Apple TV, or wireless Sidecar display in a gapless layout while keeping the primary Mac coding screen untouched.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "taskName": {"type": "string", "default": "AirPlay TV Workspace"},
-                "bundleIDs": {"type": "array", "items": {"type": "string"}},
-                "primaryRatio": {"type": "number", "default": 0.50},
-                "screen": {"type": "string", "description": "Optional AirPlay receiver / TV display name substring."},
-            },
-            "required": ["bundleIDs"],
-        },
     },
     {
         "name": "coffer_diagnose_layout_fit",
@@ -138,8 +88,36 @@ def load_config_and_layouts():
     return config, layouts
 
 
+def coffer_query(params: dict) -> str:
+    # Percent-encode spaces. urlencode's default '+' is not a space to URLComponents,
+    # so a screen name never matched and Coffer stayed on the fallback Dell.
+    return urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+
+
+def read_command_token():
+    try:
+        token = (CONFIG_ROOT / "mcp.token").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return token if len(token) >= 32 else ""
+
+
 def open_coffer_url(url: str):
-    subprocess.run(["open", "-g", url], check=False)
+    """Append the local command token. Returns an error string when the token is missing."""
+    token = read_command_token()
+    if not token:
+        return "Coffer command token is missing. Open Coffer once so it can create ~/.config/coffer/mcp.token."
+    separator = "&" if "?" in url else "?"
+    authed = f"{url}{separator}token={urllib.parse.quote(token, safe='')}"
+    subprocess.run(["open", "-g", authed], check=False)
+    return None
+
+
+def _text(text, error=False):
+    payload = {"content": [{"type": "text", "text": text}]}
+    if error:
+        payload["isError"] = True
+    return payload
 
 
 def handle_tool_call(name: str, args: dict) -> dict:
@@ -171,44 +149,6 @@ def handle_tool_call(name: str, args: dict) -> dict:
             ],
         }
         return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}]}
-
-    if name == "coffer_tether_companion_window":
-        anchor = args.get("anchorBundleID", "com.todesktop.230313mzl4w4u92")
-        companion = args.get("companionBundleID", "com.apple.Safari")
-        ratio = args.get("companionRatio", 0.35)
-        right = "true" if args.get("companionOnRight", True) else "false"
-        q = urllib.parse.urlencode({"anchor": anchor, "companion": companion, "ratio": ratio, "right": right})
-        open_coffer_url(f"coffer://mcp/tether?{q}")
-        return {"content": [{"type": "text", "text": f"Tethered {companion} beside {anchor} (ratio={ratio})."}]}
-
-    if name == "coffer_stage_task_workspace":
-        task_name = args.get("taskName", "Agent Task")
-        apps = ",".join(args.get("bundleIDs", []))
-        ratio = args.get("primaryRatio", 0.55)
-        params = {"name": task_name, "apps": apps, "ratio": ratio}
-        if args.get("screen"):
-            params["screen"] = args["screen"]
-        q = urllib.parse.urlencode(params)
-        open_coffer_url(f"coffer://mcp/stage?{q}")
-        return {"content": [{"type": "text", "text": f"Staged '{task_name}' with [{apps}]."}]}
-
-    if name == "coffer_project_to_airplay_tv":
-        task_name = args.get("taskName", "AirPlay TV Workspace")
-        apps = ",".join(args.get("bundleIDs", []))
-        ratio = args.get("primaryRatio", 0.50)
-        params = {"name": task_name, "apps": apps, "ratio": ratio}
-        if args.get("screen"):
-            params["screen"] = args["screen"]
-        q = urllib.parse.urlencode(params)
-        open_coffer_url(f"coffer://mcp/airplay?{q}")
-        return {
-            "content": [
-                {
-                    "type": "text",
-                    "text": f"Projected [{apps}] onto AirPlay TV ('{task_name}', ratio={ratio}) without disturbing primary Mac display.",
-                }
-            ]
-        }
 
     if name == "coffer_diagnose_layout_fit":
         target_name = (args.get("layoutName") or "").lower()
@@ -251,24 +191,29 @@ def handle_tool_call(name: str, args: dict) -> dict:
 
     if name == "coffer_focus_session":
         mode = args.get("mode", "work")
-        q = urllib.parse.urlencode({"mode": mode})
-        open_coffer_url(f"coffer://focus?{q}")
+        q = coffer_query({"mode": mode})
+        if error := open_coffer_url(f"coffer://focus?{q}"):
+            return _text(error, error=True)
         return {"content": [{"type": "text", "text": f"Activated Coffer Focus Mode '{mode}'."}]}
 
     if name == "coffer_snapshot_and_codify":
         snap_name = args.get("name", "Agent Snapshot")
-        q = urllib.parse.urlencode({"name": snap_name})
-        open_coffer_url(f"coffer://mcp/snapshot?{q}")
+        q = coffer_query({"name": snap_name})
+        if error := open_coffer_url(f"coffer://mcp/snapshot?{q}"):
+            return _text(error, error=True)
         return {"content": [{"type": "text", "text": f"Captured and codified '{snap_name}' into ~/.config/coffer/layouts/."}]}
 
     if name == "coffer_restore_checkpoint":
-        open_coffer_url("coffer://mcp/restore")
+        if error := open_coffer_url("coffer://mcp/restore"):
+            return _text(error, error=True)
         return {"content": [{"type": "text", "text": "Restored pre-task checkpoint and cleared shields."}]}
 
     return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
 
 
-def main():
+def main(tools=None, dispatch=None, server_name="coffer-mcp"):
+    tools = TOOLS if tools is None else tools
+    dispatch = handle_tool_call if dispatch is None else dispatch
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:
@@ -288,7 +233,7 @@ def main():
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "coffer-mcp", "version": "1.0.0"},
+                    "serverInfo": {"name": server_name, "version": "1.0.0"},
                 },
             }
             sys.stdout.write(json.dumps(resp) + "\n")
@@ -297,11 +242,11 @@ def main():
             sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {}}) + "\n")
             sys.stdout.flush()
         elif method == "tools/list":
-            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}) + "\n")
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}) + "\n")
             sys.stdout.flush()
         elif method == "tools/call":
             params = msg.get("params", {})
-            result = handle_tool_call(params.get("name", ""), params.get("arguments", {}) or {})
+            result = dispatch(params.get("name", ""), params.get("arguments", {}) or {})
             sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}) + "\n")
             sys.stdout.flush()
 

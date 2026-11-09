@@ -113,6 +113,8 @@
       letter-spacing: -0.02em;
     }
 
+    #studio, #notes, #pricing, #install, #early-access { scroll-margin-top: 6.75rem; }
+
     header nav {
       display: flex;
       align-items: center;
@@ -560,7 +562,7 @@
 
     .notes-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 1.25rem;
     }
 
@@ -612,6 +614,9 @@
 
     .price-row b { font-variant-numeric: tabular-nums; font-weight: 600; }
     .price-row span { color: var(--muted-foreground); font-size: 0.875rem; }
+    .price-row .plan { display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; }
+    .price-row .plan strong { font-size: 0.875rem; font-weight: 600; color: var(--foreground); }
+    .price-row .plan .btn { margin-top: 0.55rem; }
 
     .install pre {
       margin: 0;
@@ -652,6 +657,7 @@
         <nav>
           <a href="#studio">Studio</a>
           <a href="#notes">Notes</a>
+          <a href="#pricing">Pricing</a>
           <a href="#install">Build</a>
           <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
         </nav>
@@ -824,13 +830,26 @@
 
     <section class="feature">
       <h2>An agent can stage the monitors.</h2>
-      <p>A local MCP server speaks intent, not pixel guesses. It can inspect the desk, dock a companion window, and put the previous frames back.</p>
+      <p>A local MCP server speaks intent, not pixel guesses. The window manager can inspect the desk, check a layout, save one, and undo. Tether, one-call placement, and the TV ship with the license. The source of both stays in the repo to read.</p>
       <div class="frame">
         <ol class="steps">
           <li>1. Inspect the desktop <em>— see the Mac and the AirPlay TV</em></li>
           <li>2. Tether a companion <em>— dock Simulator beside Cursor</em></li>
           <li>3. Project to the TV <em>— beam Safari onto the room TV</em></li>
           <li>4. Restore the checkpoint <em>— put the windows back</em></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>Ask what is on a desktop.</h2>
+      <p>Other window managers can throw a window. They cannot tell an agent the app and the title on desktop 3. Coffer reads those titles itself, because that permission does not transfer to a shell. The title read ships with the license. The source stays in the repo.</p>
+      <div class="frame">
+        <ol class="steps">
+          <li>Desktop 3 · Built-in <em>Cursor — Cursor Agents</em></li>
+          <li>Desktop 3 · Built-in <em>Mail — Inbox</em></li>
+          <li>Desktop 3 · Built-in <em>Slack — channel</em></li>
+          <li>Place Grok Bot and Mail <em>— one call, left 55%</em></li>
         </ol>
       </div>
     </section>
@@ -849,31 +868,54 @@
           <p>A resize during the Genie effect is dropped. Settle passes finish the placement.</p>
         </article>
         <article class="note">
-          <small>Finding 10</small>
+          <small>Finding 18</small>
           <h3>AirPlay UUIDs change between Wi-Fi sessions.</h3>
           <p>Match the wireless display, then wait 180ms for the stream size to settle.</p>
         </article>
+        <article class="note">
+          <small>Finding 24</small>
+          <h3>Window titles stay inside the trusted app.</h3>
+          <p>A shell gets AXError -25211. Coffer reads the title and hands the agent the list.</p>
+        </article>
       </div>
-      <p class="more">Fifteen more are in <code>community-notes/01-technical-field-notes.md</code>.</p>
     </section>
 
     <section class="feature" id="pricing">
-      <h2>Pay once, or build it yourself.</h2>
-      <p>No subscription and no account. The source build is the whole app.</p>
+      <h2 id="early-access">Pay once, or build the window manager.</h2>
+      <p>No subscription and no account. The source build is the window manager. The paid plans are early access to the agent desk.</p>
       <div class="price-list">
-        <div class="price-row"><b>$0</b><span>Build from source. Full native app, on this Mac.</span></div>
-        <div class="price-row"><b>$5</b><span>Student and educator pass. An .edu address or the GitHub Student pack. Three Macs, signed builds, and the local MCP server.</span></div>
-        <div class="price-row"><b>$15</b><span>Indie license. Developer ID build, Homebrew cask updates, and the local MCP server. Three Macs.</span></div>
+        <div class="price-row">
+          <b>$0</b>
+          <span>Build from source. Canvas, apply, undo, and five tools: inspect the desk, check a layout, focus, save, and restore.</span>
+        </div>
+        <div class="price-row">
+          <b>$5</b>
+          <div class="plan">
+            <strong>Student early access</strong>
+            <span>An .edu address or the GitHub Student pack. Signed builds on three Macs. Adds tether, stage, AirPlay, the titled window list, and one-call placement.</span>
+            <a class="btn" href="#early-access">Join early access</a>
+          </div>
+        </div>
+        <div class="price-row">
+          <b>$15</b>
+          <div class="plan">
+            <strong>Indie early access</strong>
+            <span>The same agent desk as the student plan. Developer ID build, Homebrew updates, three Macs.</span>
+            <a class="btn" href="#early-access">Join early access</a>
+          </div>
+        </div>
       </div>
       <a class="btn" href="#install">Build from source</a>
     </section>
 
     <section class="feature install" id="install">
-      <h2>Build it from the repo.</h2>
-      <p>Generate the project, run the macOS tests, and open Coffer.</p>
+      <h2>Build the window manager from the repo.</h2>
+      <p>Generate the project and run the tests. The Coffer scheme is the window manager. CofferAgent compiles the agent tools.</p>
       <pre>xcodegen generate
 xcodebuild -scheme Coffer -destination 'platform=macOS' test
-open build/DerivedData/Build/Products/Debug/Coffer.app</pre>
+open build/DerivedData/Build/Products/Debug/Coffer.app
+
+xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS' build</pre>
     </section>
   </main>
 

@@ -191,6 +191,8 @@ final class AppState {
             _ = undoLastLayoutApplication()
         case .toggleScreenBlocking:
             toggleScreenBlocking()
+        case .snap(let placement):
+            _ = performQuickPlacement(placement)
         case .applyLayout(let id):
             guard let layout = library.layouts.first(where: { $0.id == id }) else { return }
             selectLayout(id: id, forceDiscardUnsaved: true)

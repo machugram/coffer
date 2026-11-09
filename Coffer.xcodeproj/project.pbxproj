@@ -11,6 +11,7 @@
 		1A4831E774C72F74E1CE2927 /* WindowManaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6265C069FD174E3A9C43F15C /* WindowManaging.swift */; };
 		24040CC93015FC10069DEDED /* LayoutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A36275CA129EA245C39A855 /* LayoutValidator.swift */; };
 		2AFBEEEA8AC6B643F2F37DD0 /* CofferConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE99607CD65143FA1DA3138E /* CofferConfigStore.swift */; };
+		374428608C0DED08339399D6 /* CofferAgentRouteStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF74B13C7A0DD87BD0CCC2B0 /* CofferAgentRouteStub.swift */; };
 		58748F270872D02A1BF29275 /* ApplyPreflightUndoAndShortcutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BBB7A33EC6A6F1563229BB3 /* ApplyPreflightUndoAndShortcutTests.swift */; };
 		5946BD14D0C48F2F44CA6BE6 /* ScreenArrangementCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C887C1DFE1AA1B55A6B6AD1E /* ScreenArrangementCapture.swift */; };
 		645BDB33A4FF6433D301C137 /* CofferApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2743A291D5ACB5E80F075C /* CofferApp.swift */; };
@@ -19,11 +20,13 @@
 		6E60E55F666A5D65B287A26A /* LayoutApplyCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF98EB825A011BEBCF10C4C3 /* LayoutApplyCoordinator.swift */; };
 		6FF47063267191098B488E12 /* QuickPlacementPickerSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BCE71A8955EB6C21F13242D /* QuickPlacementPickerSheetView.swift */; };
 		704D7847A212F7754845DF28 /* CofferURLCommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06998F7A6FCF6C171B3FA0E /* CofferURLCommandRouter.swift */; };
+		804887FE9F48828DE342C862 /* CofferAgentRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F205747D2BC87AEDF7FAD93 /* CofferAgentRoutes.swift */; };
 		8AEDF8F1EFA2A7DB544E2A7C /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BC3B6F531004DB3D387129C6 /* Carbon.framework */; };
 		8E3C22A0C6FC32D77421F4C6 /* GlobalHotkeyCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D0F37BDB22373103D1C692B /* GlobalHotkeyCenter.swift */; };
 		91FA4886DAC69FE6290EA5D3 /* QuickActionsPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFB1DD410DFF7BD5088A54EB /* QuickActionsPopover.swift */; };
 		AA3BA0644D60CB58F73F8EE9 /* ScreenBlockerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767D90D176868054C87DFB54 /* ScreenBlockerController.swift */; };
 		AA9720E8B7822DCAE6062E04 /* AppIconProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA82102C02AE1F18DF416527 /* AppIconProvider.swift */; };
+		BF1E6B04A050BA8CAA9C2C12 /* CofferFreeMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAEC5DFB51ABBB7E60B1A70C /* CofferFreeMCP.swift */; };
 		C0D7280DC06A8BBF1C602210 /* LayoutValidationAndStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A9933C5E3756F7D09C3767 /* LayoutValidationAndStoreTests.swift */; };
 		C6DC443518325AB3B68B4B1E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F04204B7D78E5FD05CDA8D03 /* Assets.xcassets */; };
 		C94AE8B1910F7A35D5DB9718 /* GuidedSetupSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D3E7CCB2EBD351A414B848 /* GuidedSetupSheetView.swift */; };
@@ -33,6 +36,7 @@
 		E50F9AE038B419743E73D9B8 /* CofferMCPTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27AB0D309C7E71A606F5DF25 /* CofferMCPTools.swift */; };
 		E9D20E059A34F91D6EA044BA /* LayoutEditorViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9A0B0087D94E40C3F385B5F /* LayoutEditorViewModel.swift */; };
 		EAB661DF605993548A87051C /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBDB8F658469F7497E20D8EA /* AppState.swift */; };
+		ECA335B8C0635C456E4FE650 /* CofferFreeRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9084682D0D9319E5307132B2 /* CofferFreeRoutes.swift */; };
 		F587C8E70C7A949E881F8CA5 /* ZonePartitionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A855EE62DFC0B2EB642C6DC0 /* ZonePartitionEngine.swift */; };
 		F773DD7B23B44C0A9640F0C5 /* ZonePartitionEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22097AC92A12160A9A93154A /* ZonePartitionEngineTests.swift */; };
 		F9B851B9BA360D28A9AD954D /* ApplyPreflightSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB050B02461F61DC4A84876C /* ApplyPreflightSheetView.swift */; };
@@ -65,10 +69,13 @@
 		6265C069FD174E3A9C43F15C /* WindowManaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManaging.swift; sourceTree = "<group>"; };
 		767D90D176868054C87DFB54 /* ScreenBlockerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenBlockerController.swift; sourceTree = "<group>"; };
 		7D2743A291D5ACB5E80F075C /* CofferApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferApp.swift; sourceTree = "<group>"; };
+		8F205747D2BC87AEDF7FAD93 /* CofferAgentRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferAgentRoutes.swift; sourceTree = "<group>"; };
+		9084682D0D9319E5307132B2 /* CofferFreeRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferFreeRoutes.swift; sourceTree = "<group>"; };
 		9A36275CA129EA245C39A855 /* LayoutValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValidator.swift; sourceTree = "<group>"; };
 		A855EE62DFC0B2EB642C6DC0 /* ZonePartitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZonePartitionEngine.swift; sourceTree = "<group>"; };
 		AA82102C02AE1F18DF416527 /* AppIconProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconProvider.swift; sourceTree = "<group>"; };
 		AE99607CD65143FA1DA3138E /* CofferConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferConfigStore.swift; sourceTree = "<group>"; };
+		AF74B13C7A0DD87BD0CCC2B0 /* CofferAgentRouteStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferAgentRouteStub.swift; sourceTree = "<group>"; };
 		AFB1DD410DFF7BD5088A54EB /* QuickActionsPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActionsPopover.swift; sourceTree = "<group>"; };
 		BB050B02461F61DC4A84876C /* ApplyPreflightSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplyPreflightSheetView.swift; sourceTree = "<group>"; };
 		BC3B6F531004DB3D387129C6 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
@@ -81,6 +88,7 @@
 		E1D3E7CCB2EBD351A414B848 /* GuidedSetupSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedSetupSheetView.swift; sourceTree = "<group>"; };
 		E9A0B0087D94E40C3F385B5F /* LayoutEditorViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEditorViewModel.swift; sourceTree = "<group>"; };
 		EA3F7B2ED18E3A8E2C095402 /* Coffer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Coffer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EAEC5DFB51ABBB7E60B1A70C /* CofferFreeMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferFreeMCP.swift; sourceTree = "<group>"; };
 		F04204B7D78E5FD05CDA8D03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FBDB8F658469F7497E20D8EA /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		FF98EB825A011BEBCF10C4C3 /* LayoutApplyCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutApplyCoordinator.swift; sourceTree = "<group>"; };
@@ -145,6 +153,10 @@
 		76DE7A31D45CE9538B0E7E3A /* MCP */ = {
 			isa = PBXGroup;
 			children = (
+				8F205747D2BC87AEDF7FAD93 /* CofferAgentRoutes.swift */,
+				AF74B13C7A0DD87BD0CCC2B0 /* CofferAgentRouteStub.swift */,
+				EAEC5DFB51ABBB7E60B1A70C /* CofferFreeMCP.swift */,
+				9084682D0D9319E5307132B2 /* CofferFreeRoutes.swift */,
 				27AB0D309C7E71A606F5DF25 /* CofferMCPTools.swift */,
 				C06998F7A6FCF6C171B3FA0E /* CofferURLCommandRouter.swift */,
 			);
@@ -300,11 +312,11 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					3E3C9084D8B863B2EFFFB553 = {
-						DevelopmentTeam = 74V6ASRP4R;
+						DevelopmentTeam = GQQ72H5W85;
 						ProvisioningStyle = Manual;
 					};
 					67E7669ECD9F28A6F4001C1E = {
-						DevelopmentTeam = 74V6ASRP4R;
+						DevelopmentTeam = GQQ72H5W85;
 						ProvisioningStyle = Manual;
 					};
 				};
@@ -360,8 +372,12 @@
 				AA9720E8B7822DCAE6062E04 /* AppIconProvider.swift in Sources */,
 				EAB661DF605993548A87051C /* AppState.swift in Sources */,
 				F9B851B9BA360D28A9AD954D /* ApplyPreflightSheetView.swift in Sources */,
+				374428608C0DED08339399D6 /* CofferAgentRouteStub.swift in Sources */,
+				804887FE9F48828DE342C862 /* CofferAgentRoutes.swift in Sources */,
 				645BDB33A4FF6433D301C137 /* CofferApp.swift in Sources */,
 				2AFBEEEA8AC6B643F2F37DD0 /* CofferConfigStore.swift in Sources */,
+				BF1E6B04A050BA8CAA9C2C12 /* CofferFreeMCP.swift in Sources */,
+				ECA335B8C0635C456E4FE650 /* CofferFreeRoutes.swift in Sources */,
 				E50F9AE038B419743E73D9B8 /* CofferMCPTools.swift in Sources */,
 				704D7847A212F7754845DF28 /* CofferURLCommandRouter.swift in Sources */,
 				8E3C22A0C6FC32D77421F4C6 /* GlobalHotkeyCenter.swift in Sources */,
@@ -394,6 +410,85 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0A1A60477049778191EF0C09 /* Agent */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGNING_REQUIRED = YES;
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.CofferTests;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) COFFER_AGENT";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Coffer.app/Contents/MacOS/Coffer";
+			};
+			name = Agent;
+		};
+		1A15457A1BC89A6800EF9A0B /* AgentRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = AgentRelease;
+		};
 		27BB4D0AD718BA73C6C09379 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -402,12 +497,13 @@
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGNING_REQUIRED = YES;
 				CODE_SIGN_ENTITLEMENTS = Coffer/App/Coffer.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development: rmachu@icloud.com (AC393QSR2N)";
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 74V6ASRP4R;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
 				ENABLE_HARDENED_RUNTIME = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "CofferMCPTools.swift CofferAgentRoutes.swift";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Coffer/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
@@ -425,10 +521,10 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGNING_REQUIRED = YES;
-				CODE_SIGN_IDENTITY = "Apple Development: rmachu@icloud.com (AC393QSR2N)";
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				DEVELOPMENT_TEAM = 74V6ASRP4R;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -441,16 +537,42 @@
 			};
 			name = Debug;
 		};
+		629AFB056AFA2C1D23815A79 /* Agent */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGNING_REQUIRED = YES;
+				CODE_SIGN_ENTITLEMENTS = Coffer/App/Coffer.entitlements;
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Coffer/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.macos;
+				PRODUCT_NAME = Coffer;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) COFFER_AGENT";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Agent;
+		};
 		A24F8E49F0FE8935384F29EC /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGNING_REQUIRED = YES;
-				CODE_SIGN_IDENTITY = "Apple Development: rmachu@icloud.com (AC393QSR2N)";
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				DEVELOPMENT_TEAM = 74V6ASRP4R;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -471,12 +593,13 @@
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGNING_REQUIRED = YES;
 				CODE_SIGN_ENTITLEMENTS = Coffer/App/Coffer.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development: rmachu@icloud.com (AC393QSR2N)";
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 74V6ASRP4R;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
 				ENABLE_HARDENED_RUNTIME = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "CofferMCPTools.swift CofferAgentRoutes.swift";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Coffer/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
@@ -544,6 +667,69 @@
 			};
 			name = Release;
 		};
+		DF195FB20036AD3A046C65C7 /* Agent */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Agent;
+		};
 		E03BF6527958AC5A1BBB7CBA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -607,35 +793,89 @@
 			};
 			name = Debug;
 		};
+		F5530D309AA5BE45C82E717C /* AgentRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGNING_REQUIRED = YES;
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.CofferTests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Coffer.app/Contents/MacOS/Coffer";
+			};
+			name = AgentRelease;
+		};
+		F68A1C0006E6524B23FB618C /* AgentRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGNING_REQUIRED = YES;
+				CODE_SIGN_ENTITLEMENTS = Coffer/App/Coffer.entitlements;
+				CODE_SIGN_IDENTITY = 066164F91B276B2D86BDB26762BA4CC81E71DF0B;
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = GQQ72H5W85;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Coffer/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.macos;
+				PRODUCT_NAME = Coffer;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) COFFER_AGENT";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = AgentRelease;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
 		5B1B936F394406466BDA9924 /* Build configuration list for PBXProject "Coffer" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
+				DF195FB20036AD3A046C65C7 /* Agent */,
+				1A15457A1BC89A6800EF9A0B /* AgentRelease */,
 				E03BF6527958AC5A1BBB7CBA /* Debug */,
 				CC4AED1A0CF1498B7A5DE205 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+			defaultConfigurationName = Agent;
 		};
 		843A7501A35D1BA83CBB1A41 /* Build configuration list for PBXNativeTarget "CofferTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
+				0A1A60477049778191EF0C09 /* Agent */,
+				F5530D309AA5BE45C82E717C /* AgentRelease */,
 				5E835AB8E0E5C0ABD7DFBF7B /* Debug */,
 				A24F8E49F0FE8935384F29EC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+			defaultConfigurationName = Agent;
 		};
 		AA2A2195977167C2E2F0CF7C /* Build configuration list for PBXNativeTarget "Coffer" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
+				629AFB056AFA2C1D23815A79 /* Agent */,
+				F68A1C0006E6524B23FB618C /* AgentRelease */,
 				27BB4D0AD718BA73C6C09379 /* Debug */,
 				B85FA7B9410DDBE42FC966E1 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+			defaultConfigurationName = Agent;
 		};
 /* End XCConfigurationList section */
 	};

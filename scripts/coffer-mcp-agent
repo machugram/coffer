@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""
+coffer-mcp-agent — Licensed agent-desk MCP server.
+
+Copyright © 2026 Rexford Machu. See LICENSE-AGENT.
+Adds tether, stage, AirPlay, titled window lists, and one-call placement
+on top of the five window-manager tools in scripts/coffer-mcp.
+"""
+
+import ctypes
+import importlib.machinery
+import json
+import subprocess
+import time
+from pathlib import Path
+
+free = importlib.machinery.SourceFileLoader(
+    "coffer_mcp_free",
+    str(Path(__file__).with_name("coffer-mcp")),
+).load_module()
+
+open_coffer_url = free.open_coffer_url
+coffer_query = free.coffer_query
+_text = free._text
+CONFIG_ROOT = free.CONFIG_ROOT
+
+def _load_quartz():
+    cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    cg = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    utf8 = 0x08000100
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFArrayGetCount.restype = ctypes.c_long
+    cf.CFArrayGetCount.argtypes = [ctypes.c_void_p]
+    cf.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
+    cf.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
+    cf.CFDictionaryGetValue.restype = ctypes.c_void_p
+    cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    cf.CFStringGetCString.restype = ctypes.c_bool
+    cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+    cf.CFNumberGetValue.restype = ctypes.c_bool
+    cf.CFNumberGetValue.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    cg.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
+    cg.CGWindowListCopyWindowInfo.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+
+    def cfstr(text):
+        return cf.CFStringCreateWithCString(None, text.encode(), utf8)
+
+    def cstr(ref):
+        if not ref:
+            return ""
+        buf = ctypes.create_string_buffer(512)
+        cf.CFStringGetCString(ref, buf, 512, utf8)
+        return buf.value.decode()
+
+    def cnum(ref):
+        if not ref:
+            return None
+        out = ctypes.c_double()
+        if cf.CFNumberGetValue(ref, 6, ctypes.byref(out)):
+            return out.value
+        return None
+
+    keys = {name: cfstr(name) for name in ("kCGWindowOwnerName", "kCGWindowLayer", "kCGWindowBounds", "X", "Y", "Width", "Height", "kCGWindowIsOnscreen")}
+    return cf, cg, cstr, cnum, keys
+
+
+_CF, _CG, _CSTR, _CNUM, _WIN_KEYS = _load_quartz()
+
+_RESOLVE_JS = r"""
+ObjC.import("AppKit");
+function infoAtPath(path) {
+  var bundle = $.NSBundle.bundleWithPath(path);
+  if (!bundle) return null;
+  var bid = ObjC.unwrap(bundle.bundleIdentifier) || "";
+  var display = ObjC.unwrap(bundle.objectForInfoDictionaryKey("CFBundleDisplayName"));
+  var plain = ObjC.unwrap(bundle.objectForInfoDictionaryKey("CFBundleName"));
+  return {name: display || plain || "", bundle: bid};
+}
+function resolveToken(token) {
+  var ws = $.NSWorkspace.sharedWorkspace;
+  var path = ObjC.unwrap(ws.fullPathForApplication(token));
+  if (path) {
+    var found = infoAtPath(path);
+    if (found && found.bundle) return found;
+  }
+  if (token.indexOf(".") > 0 && token.indexOf(" ") < 0) {
+    var url = ws.URLForApplicationWithBundleIdentifier(token);
+    var urlPath = url ? ObjC.unwrap(url.path) : "";
+    if (urlPath) {
+      var byID = infoAtPath(urlPath);
+      if (byID && byID.bundle) return byID;
+    }
+  }
+  return null;
+}
+function run(argv) {
+  var out = [];
+  for (var i = 0; i < argv.length; i++) {
+    var found = resolveToken(argv[i]);
+    if (found) out.push(["APP", found.name, found.bundle].join("\t"));
+    else out.push(["APP", argv[i], ""].join("\t"));
+  }
+  var screens = $.NSScreen.screens;
+  for (var j = 0; j < screens.count; j++) {
+    var s = screens.objectAtIndex(j);
+    var f = s.frame;
+    out.push(["SCREEN", ObjC.unwrap(s.localizedName), f.origin.x, f.origin.y, f.size.width, f.size.height].join("\t"));
+  }
+  return out.join("\n");
+}
+"""
+
+
+def _app_tokens(raw):
+    if isinstance(raw, str):
+        parts = raw.split(",")
+    elif isinstance(raw, list):
+        parts = raw
+    else:
+        parts = []
+    tokens = []
+    for part in parts:
+        text = str(part).strip()
+        if text and text not in tokens:
+            tokens.append(text)
+    return tokens[:4]
+
+
+def _lookup_apps_and_screens(app_names):
+    proc = subprocess.run(
+        ["osascript", "-l", "JavaScript", "-", *app_names],
+        input=_RESOLVE_JS,
+        text=True,
+        capture_output=True,
+        timeout=5,
+    )
+    apps = []
+    screens = []
+    for line in (proc.stdout or "").splitlines():
+        fields = line.split("\t")
+        if len(fields) >= 3 and fields[0] == "APP":
+            apps.append({"name": fields[1], "bundle": fields[2]})
+        elif len(fields) >= 6 and fields[0] == "SCREEN":
+            screens.append(
+                {
+                    "name": fields[1],
+                    "x": float(fields[2]),
+                    "y": float(fields[3]),
+                    "w": float(fields[4]),
+                    "h": float(fields[5]),
+                }
+            )
+    return apps, screens
+
+
+def pick_screen(screens, query):
+    q = (query or "").strip().lower()
+    ordered = sorted(screens, key=lambda screen: (screen["x"], screen["name"]))
+    names = ", ".join("%d %s" % (i + 1, screen["name"]) for i, screen in enumerate(ordered))
+    if not screens:
+        return None, "no displays connected"
+    if q.isdigit():
+        index = int(q) - 1
+        if 0 <= index < len(ordered):
+            return ordered[index], None
+        return None, "no desktop %s. connected: %s" % (query, names)
+    if q in {"left", "leftmost"}:
+        return min(screens, key=lambda screen: (screen["x"], screen["name"])), None
+    if q in {"right", "rightmost"}:
+        return max(screens, key=lambda screen: (screen["x"], screen["name"])), None
+    if q in {"main", "primary", "built-in", "builtin"}:
+        builtin = [screen for screen in screens if "built-in" in screen["name"].lower() or "macbook" in screen["name"].lower()]
+        if builtin:
+            return builtin[0], None
+        return min(screens, key=lambda screen: (abs(screen["x"]), screen["name"])), None
+    exact = [screen for screen in screens if screen["name"].lower() == q]
+    if len(exact) == 1:
+        return exact[0], None
+    partial = [screen for screen in screens if q and q in screen["name"].lower()]
+    if len(partial) == 1:
+        return partial[0], None
+    if len(partial) > 1:
+        return None, "screen %r matches %s" % (query, ", ".join(screen["name"] for screen in partial))
+    return None, "unknown screen %r. connected: %s" % (query, ", ".join(screen["name"] for screen in ordered))
+
+
+def list_windows(option=1):
+    # Option 1 is on-screen only. Mail and Messages omit kCGWindowIsOnscreen, so
+    # that list drops them. Option 0 still carries their placed frames.
+    arr = _CG.CGWindowListCopyWindowInfo(option, 0)
+    if not arr:
+        return []
+    windows = []
+    try:
+        count = _CF.CFArrayGetCount(arr)
+        for index in range(count):
+            info = _CF.CFArrayGetValueAtIndex(arr, index)
+            bounds = _CF.CFDictionaryGetValue(info, _WIN_KEYS["kCGWindowBounds"])
+            # The key is present only when WindowServer is compositing the window
+            # on the current Space. A missing key still carries a frame.
+            onscreen = bool(_CF.CFDictionaryGetValue(info, _WIN_KEYS["kCGWindowIsOnscreen"]))
+            windows.append(
+                {
+                    "owner": _CSTR(_CF.CFDictionaryGetValue(info, _WIN_KEYS["kCGWindowOwnerName"])),
+                    "layer": _CNUM(_CF.CFDictionaryGetValue(info, _WIN_KEYS["kCGWindowLayer"])) or 0,
+                    "x": _CNUM(_CF.CFDictionaryGetValue(bounds, _WIN_KEYS["X"])) or 0,
+                    "y": _CNUM(_CF.CFDictionaryGetValue(bounds, _WIN_KEYS["Y"])) or 0,
+                    "w": _CNUM(_CF.CFDictionaryGetValue(bounds, _WIN_KEYS["Width"])) or 0,
+                    "h": _CNUM(_CF.CFDictionaryGetValue(bounds, _WIN_KEYS["Height"])) or 0,
+                    "onscreen": onscreen,
+                }
+            )
+    finally:
+        _CF.CFRelease(arr)
+    return windows
+
+
+def _norm_name(value):
+    return "".join(str(value).lower().split())
+
+
+def window_for(windows, app_name):
+    want = _norm_name(app_name)
+    best = None
+    best_area = 0
+    for window in windows:
+        if window["layer"] != 0 or window["w"] < 200 or window["h"] < 200:
+            continue
+        owner = _norm_name(window["owner"])
+        if owner != want and want not in owner and owner not in want:
+            continue
+        area = window["w"] * window["h"]
+        if area > best_area:
+            best = window
+            best_area = area
+    return best
+
+
+def _on_screen(window, screen):
+    center = window["x"] + (window["w"] / 2)
+    return (screen["x"] - 40) <= center <= (screen["x"] + screen["w"] + 40)
+
+
+def _wait_for(predicate, timeout):
+    deadline = time.time() + timeout
+    while True:
+        found = predicate()
+        if found:
+            return found
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.02)
+
+
+_RESOLVE_CACHE = {"apps": {}, "screens": None, "screens_at": 0.0}
+_SCREEN_TTL_SECONDS = 60.0
+
+
+def _cached_resolve(tokens):
+    now = time.time()
+    missing = [token for token in tokens if _norm_name(token) not in _RESOLVE_CACHE["apps"]]
+    screens_stale = (
+        not _RESOLVE_CACHE["screens"]
+        or now - _RESOLVE_CACHE["screens_at"] > _SCREEN_TTL_SECONDS
+    )
+    if missing or screens_stale:
+        found, screens = _lookup_apps_and_screens(missing)
+        if screens:
+            _RESOLVE_CACHE["screens"] = screens
+            _RESOLVE_CACHE["screens_at"] = now
+        for token, app in zip(missing, found):
+            if app.get("bundle"):
+                _RESOLVE_CACHE["apps"][_norm_name(token)] = app
+                _RESOLVE_CACHE["apps"][_norm_name(app["name"])] = app
+    apps = []
+    unknown = []
+    for token in tokens:
+        app = _RESOLVE_CACHE["apps"].get(_norm_name(token))
+        if app:
+            apps.append(app)
+        else:
+            apps.append({"name": token, "bundle": ""})
+            unknown.append(token)
+    return apps, list(_RESOLVE_CACHE["screens"] or []), unknown
+
+
+def _frames_for(apps, windows):
+    return [window_for(windows, app["name"]) for app in apps]
+
+
+def _frames_on_screen(apps, screen):
+    windows = list_windows(0)
+    frames = []
+    for app in apps:
+        want = _norm_name(app["name"])
+        candidates = []
+        for window in windows:
+            if window["layer"] != 0 or window["w"] < 200 or window["h"] < 200:
+                continue
+            if not _on_screen(window, screen):
+                continue
+            owner = _norm_name(window["owner"])
+            if owner != want and want not in owner and owner not in want:
+                continue
+            candidates.append(window)
+        visible = [window for window in candidates if window.get("onscreen")]
+        pool = visible or candidates
+        frames.append(max(pool, key=lambda window: window["w"] * window["h"]) if pool else None)
+    return frames
+
+
+def _already_placed(apps, frames, screen):
+    if not frames or any(frame is None for frame in frames) or len(frames) != len(apps):
+        return False
+    if not all(_on_screen(frame, screen) for frame in frames):
+        return False
+    ordered = sorted(zip(apps, frames), key=lambda pair: pair[1]["x"])
+    if [app["bundle"] for app, _ in ordered] != [app["bundle"] for app in apps]:
+        return False
+    prev_right = screen["x"]
+    for index, (_, frame) in enumerate(ordered):
+        if abs(frame["x"] - prev_right) > 20:
+            return False
+        prev_right = frame["x"] + frame["w"]
+        if index == 0 and len(apps) == 2 and screen["w"]:
+            ratio = frame["w"] / screen["w"]
+            if ratio < 0.45 or ratio > 0.70:
+                return False
+    return True
+
+
+def _summary(screen, apps, frames):
+    ordered = sorted(zip(apps, frames), key=lambda pair: pair[1]["x"])
+    return screen["name"] + ": " + " | ".join(
+        "%s %dx%d" % (app["name"], round(frame["w"]), round(frame["h"])) for app, frame in ordered
+    )
+
+
+def _read_published_windows(timeout):
+    path = CONFIG_ROOT / "live-windows.json"
+    stamp = path.stat().st_mtime if path.exists() else 0
+    if error := open_coffer_url("coffer://mcp/windows"):
+        return None, error
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if path.exists() and path.stat().st_mtime > stamp:
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                payload = None
+            if payload is not None:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                return payload, None
+        time.sleep(0.02)
+    return None, "Coffer did not publish window titles"
+
+
+def _ax_frames(payload, apps, screen_name):
+    frames = []
+    for app in apps:
+        best = None
+        best_area = 0
+        want = _norm_name(app["name"])
+        for window in payload.get("windows") or []:
+            if window.get("minimized") or window.get("screen") != screen_name:
+                continue
+            owner = _norm_name(window.get("app") or "")
+            if owner != want and want not in owner and owner not in want:
+                continue
+            width = window.get("width") or 0
+            height = window.get("height") or 0
+            if width < 200 or height < 200:
+                continue
+            area = width * height
+            if area > best_area:
+                best = {"x": window.get("x") or 0, "w": width, "h": height}
+                best_area = area
+        frames.append(best)
+    return frames
+
+
+def build_screen(app_names, screen_query):
+    tokens = _app_tokens(app_names)
+    if not tokens:
+        return _text("apps required", error=True)
+    apps, screens, unknown = _cached_resolve(tokens)
+    if unknown:
+        return _text("unknown app: " + ", ".join(unknown), error=True)
+    screen, screen_error = pick_screen(screens, screen_query)
+    if screen_error:
+        return _text(screen_error, error=True)
+
+    current = _frames_on_screen(apps, screen)
+    if _already_placed(apps, current, screen):
+        return _text(_summary(screen, apps, current))
+
+    for app, frame in zip(apps, current):
+        if frame is None:
+            subprocess.run(["open", "-g", "-b", app["bundle"]], check=False)
+
+    params = {
+        "name": " + ".join(app["name"] for app in apps),
+        "apps": ",".join(app["bundle"] for app in apps),
+        "ratio": "0.5",
+        "screen": screen["name"],
+    }
+    if error := open_coffer_url("coffer://mcp/stage?" + coffer_query(params)):
+        return _text(error, error=True)
+
+    deadline = time.time() + 1.2
+    while time.time() < deadline:
+        time.sleep(0.08)
+        frames = _frames_on_screen(apps, screen)
+        if _already_placed(apps, frames, screen):
+            return _text(_summary(screen, apps, frames))
+    return _text("Coffer did not place the apps on " + screen["name"], error=True)
+
+
+def _screen_choice(windows, query):
+    q = (query or "").strip().lower()
+    if not q:
+        return None, None
+    screens = []
+    seen = set()
+    for window in windows:
+        name = window.get("screen") or ""
+        if not name or name in seen or name == "Off-screen":
+            continue
+        seen.add(name)
+        screens.append({"name": name, "x": window.get("screenX", window.get("x", 0))})
+    screens.sort(key=lambda screen: (screen["x"], screen["name"]))
+    if q.isdigit():
+        index = int(q) - 1
+        if 0 <= index < len(screens):
+            return screens[index]["name"], None
+        names = ", ".join("%d %s" % (i + 1, screen["name"]) for i, screen in enumerate(screens))
+        return None, "no desktop %s. connected: %s" % (query, names)
+    chosen, error = pick_screen(screens, query)
+    if error:
+        return None, error
+    return chosen["name"], None
+
+
+def list_live_windows(screen_query=""):
+    path = CONFIG_ROOT / "live-windows.json"
+    stamp = path.stat().st_mtime if path.exists() else 0
+    if error := open_coffer_url("coffer://mcp/windows"):
+        return _text(error, error=True)
+    deadline = time.time() + 2.5
+    payload = None
+    while time.time() < deadline:
+        if path.exists() and path.stat().st_mtime > stamp:
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                payload = None
+            if payload is not None:
+                break
+        time.sleep(0.02)
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    if payload is None:
+        return _text("Coffer did not publish window titles", error=True)
+    if not payload.get("accessibilityTrusted", False):
+        return _text("Coffer is not allowed to read window titles. Turn Accessibility on for Coffer.", error=True)
+    windows = payload.get("windows") or []
+    screen_name, screen_error = _screen_choice(windows, screen_query)
+    if screen_error:
+        return _text(screen_error, error=True)
+    if screen_name:
+        windows = [window for window in windows if window.get("screen") == screen_name]
+    if not windows:
+        target = screen_name or "any screen"
+        return _text("no windows on " + target)
+    lines = []
+    for window in sorted(windows, key=lambda item: (item.get("screen", ""), item.get("x", 0), item.get("app", ""))):
+        title = window.get("title") or "(no title)"
+        lines.append("%s: %s — %s" % (window.get("screen", "Off-screen"), window.get("app", ""), title))
+    return _text("\n".join(lines))
+
+
+
+PAID_TOOLS = [
+    {
+        "name": "coffer_build_screen",
+        "description": "Place 1-4 apps on one screen in one call and return each app's size. apps are names or bundle IDs. screen is a display name, left, right, main, or a desktop number such as 2. Launches closed apps.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "apps": {"type": "array", "items": {"type": "string"}},
+                "screen": {"type": "string"},
+            },
+            "required": ["apps", "screen"],
+        },
+    },
+    {
+        "name": "coffer_list_windows",
+        "description": "List open windows with app name, title, and screen. screen can be a display name, left, right, main, built-in, or a desktop number such as 3.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "screen": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "coffer_tether_companion_window",
+        "description": "Docks a companion app (Simulator, Safari, Terminal) beside the active anchor app (e.g. Cursor) at a chosen split ratio.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "anchorBundleID": {"type": "string", "default": "com.todesktop.230313mzl4w4u92"},
+                "companionBundleID": {"type": "string"},
+                "companionRatio": {"type": "number", "default": 0.35},
+                "companionOnRight": {"type": "boolean", "default": True},
+            },
+            "required": ["companionBundleID"],
+        },
+    },
+    {
+        "name": "coffer_stage_task_workspace",
+        "description": "Stages 1-4 apps into a validated gapless partition without requiring coordinate math from the agent.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "taskName": {"type": "string"},
+                "bundleIDs": {"type": "array", "items": {"type": "string"}},
+                "primaryRatio": {"type": "number", "default": 0.55},
+                "screen": {"type": "string", "description": "Optional target display name or 'airplay' / 'tv'."},
+            },
+            "required": ["taskName", "bundleIDs"],
+        },
+    },
+    {
+        "name": "coffer_project_to_airplay_tv",
+        "description": "Beams/stages 1-4 apps (Safari preview, Simulator, logs, dashboards, or slides) onto an AirPlay TV, Apple TV, or wireless Sidecar display in a gapless layout while keeping the primary Mac coding screen untouched.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "taskName": {"type": "string", "default": "AirPlay TV Workspace"},
+                "bundleIDs": {"type": "array", "items": {"type": "string"}},
+                "primaryRatio": {"type": "number", "default": 0.50},
+                "screen": {"type": "string", "description": "Optional AirPlay receiver / TV display name substring."},
+            },
+            "required": ["bundleIDs"],
+        },
+    },
+]
+
+
+def handle_paid(name, args):
+    if name == "coffer_build_screen":
+        return build_screen(args.get("apps"), args.get("screen", ""))
+    if name == "coffer_list_windows":
+        return list_live_windows(args.get("screen", ""))
+    if name == "coffer_tether_companion_window":
+        anchor = args.get("anchorBundleID", "com.todesktop.230313mzl4w4u92")
+        companion = args.get("companionBundleID", "com.apple.Safari")
+        ratio = args.get("companionRatio", 0.35)
+        right = "true" if args.get("companionOnRight", True) else "false"
+        q = coffer_query({"anchor": anchor, "companion": companion, "ratio": ratio, "right": right})
+        if error := open_coffer_url(f"coffer://mcp/tether?{q}"):
+            return _text(error, error=True)
+        return {"content": [{"type": "text", "text": f"Tethered {companion} beside {anchor} (ratio={ratio})."}]}
+    if name == "coffer_stage_task_workspace":
+        task_name = args.get("taskName", "Agent Task")
+        apps = ",".join(args.get("bundleIDs", []))
+        ratio = args.get("primaryRatio", 0.55)
+        params = {"name": task_name, "apps": apps, "ratio": ratio}
+        if args.get("screen"):
+            params["screen"] = args["screen"]
+        q = coffer_query(params)
+        if error := open_coffer_url(f"coffer://mcp/stage?{q}"):
+            return _text(error, error=True)
+        return {"content": [{"type": "text", "text": f"Staged '{task_name}' with [{apps}]."}]}
+    if name == "coffer_project_to_airplay_tv":
+        task_name = args.get("taskName", "AirPlay TV Workspace")
+        apps = ",".join(args.get("bundleIDs", []))
+        ratio = args.get("primaryRatio", 0.50)
+        params = {"name": task_name, "apps": apps, "ratio": ratio}
+        if args.get("screen"):
+            params["screen"] = args["screen"]
+        q = coffer_query(params)
+        if error := open_coffer_url(f"coffer://mcp/airplay?{q}"):
+            return _text(error, error=True)
+        return {"content": [{"type": "text", "text": f"Projected [{apps}] onto AirPlay TV ('{task_name}', ratio={ratio}) without disturbing primary Mac display."}]}
+    return None
+
+
+def dispatch(name, args):
+    paid = handle_paid(name, args)
+    if paid is not None:
+        return paid
+    return free.handle_tool_call(name, args)
+
+
+if __name__ == "__main__":
+    free.main(tools=free.TOOLS + PAID_TOOLS, dispatch=dispatch, server_name="coffer-mcp-agent")

@@ -26,6 +26,8 @@ struct DiscoveredWindow: Equatable, Hashable, Identifiable, Sendable {
     var appDisplayName: String
     /// Only used for user-visible disambiguation when an app has multiple candidate windows.
     var disambiguationLabel: String
+    /// Accessibility window title. Empty when the window has none.
+    var windowTitle: String = ""
     /// Frame in Accessibility global coordinates (top-left origin).
     var frame: CGRect
     var isFrontmostApp: Bool
@@ -873,6 +875,7 @@ final class AccessibilityWindowAdapter: WindowManaging {
             bundleIdentifier: bundleID,
             appDisplayName: appName,
             disambiguationLabel: label,
+            windowTitle: titleString ?? "",
             frame: frame,
             isFrontmostApp: isFrontmost,
             isMinimized: isMinimized

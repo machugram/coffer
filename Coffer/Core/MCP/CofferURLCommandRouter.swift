@@ -1,4 +1,68 @@
 import Foundation
+import Security
+
+/// Local anti-forgery token for `coffer://` commands.
+/// A browser can open the scheme, but it cannot read `~/.config/coffer/mcp.token` (mode 0600).
+enum CofferCommandAuth {
+    static let queryName = "token"
+    /// Tests point this at a temporary file. Production uses the home-directory file.
+    static var tokenFileURLOverride: URL?
+
+    static var tokenFileURL: URL {
+        if let tokenFileURLOverride { return tokenFileURLOverride }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config", isDirectory: true)
+            .appendingPathComponent(ProductIdentity.configDirectoryName, isDirectory: true)
+            .appendingPathComponent("mcp.token", isDirectory: false)
+    }
+
+    @discardableResult
+    static func ensureToken() -> String {
+        let url = tokenFileURL
+        let directory = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let existing = try? String(contentsOf: url, encoding: .utf8) {
+            let trimmed = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.count >= 32 {
+                tightenPermissions(at: url)
+                return trimmed
+            }
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let token: String
+        if status == errSecSuccess {
+            token = Data(bytes).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+        } else {
+            token = UUID().uuidString.replacingOccurrences(of: "-", with: "") + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        }
+        try? token.write(to: url, atomically: true, encoding: .utf8)
+        tightenPermissions(at: url)
+        return token
+    }
+
+    static func accepts(token presented: String?) -> Bool {
+        guard let presented else { return false }
+        let offered = presented.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard offered.count >= 32 else { return false }
+        let expected = ensureToken()
+        let left = Array(offered.utf8)
+        let right = Array(expected.utf8)
+        guard left.count == right.count else { return false }
+        var diff: UInt8 = 0
+        for index in left.indices {
+            diff |= left[index] ^ right[index]
+        }
+        return diff == 0
+    }
+
+    private static func tightenPermissions(at url: URL) {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}
 
 /// Parses and executes `coffer://` URL commands from the CLI (`scripts/coffer`), Raycast, Alfred, Stream Deck, or git hooks.
 ///
@@ -21,6 +85,10 @@ enum CofferURLCommandRouter {
 
         func param(_ key: String) -> String? {
             queryItems.first(where: { $0.name.caseInsensitiveCompare(key) == .orderedSame })?.value
+        }
+
+        guard CofferCommandAuth.accepts(token: param(CofferCommandAuth.queryName)) else {
+            return false
         }
 
         if let profileStr = param("profile"),
@@ -90,86 +158,10 @@ enum CofferURLCommandRouter {
 
         case "mcp":
             let action = (param("tool") ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
-            let dispatcher = CofferMCPDispatcher(appState: appState)
-            switch action {
-            case "tether", "coffer_tether_companion_window":
-                let anchorBundle = param("anchor") ?? "com.todesktop.230313mzl4w4u92"
-                let anchorName = param("anchorName") ?? anchorBundle
-                let companionBundle = param("companion") ?? "com.apple.Safari"
-                let companionName = param("companionName") ?? companionBundle
-                let ratio = param("ratio").flatMap(Double.init) ?? 0.35
-                let onRight = (param("right")?.lowercased() != "false")
-                _ = dispatcher.tetherCompanionWindow(
-                    anchorApp: AssignedApp(bundleIdentifier: anchorBundle, displayName: anchorName),
-                    companionApp: AssignedApp(bundleIdentifier: companionBundle, displayName: companionName),
-                    companionOnRight: onRight,
-                    companionRatio: ratio
-                )
+            if CofferFreeRoutes.handle(action: action, appState: appState, param: param) {
                 return true
-
-            case "stage", "coffer_stage_task_workspace":
-                let taskName = param("name") ?? "Agent Task"
-                let rawApps = param("apps") ?? ""
-                let apps = rawApps
-                    .split(separator: ",")
-                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                    .map { AssignedApp(bundleIdentifier: $0, displayName: $0) }
-                let ratio = param("ratio").flatMap(Double.init) ?? 0.55
-                let screenRef = param("screen").flatMap { screenQuery in
-                    dispatcher.resolveAirPlayOrExternalDisplay(
-                        preferredName: screenQuery,
-                        in: appState.connectedDisplaysList
-                    )?.reference
-                }
-                _ = dispatcher.stageTaskWorkspace(
-                    taskName: taskName,
-                    apps: apps,
-                    onScreen: screenRef,
-                    primaryRatio: ratio
-                )
-                return true
-
-            case "airplay", "tv", "coffer_project_to_airplay_tv":
-                let taskName = param("name") ?? "AirPlay TV Workspace"
-                let rawApps = param("apps") ?? ""
-                let apps = rawApps
-                    .split(separator: ",")
-                    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                    .map { AssignedApp(bundleIdentifier: $0, displayName: $0) }
-                let ratio = param("ratio").flatMap(Double.init) ?? 0.50
-                let targetScreenName = param("screen")
-                return dispatcher.projectToAirPlayTV(
-                    apps: apps,
-                    taskName: taskName,
-                    primaryRatio: ratio,
-                    preferredDisplayName: targetScreenName
-                ) != nil
-
-            case "snapshot", "coffer_snapshot_and_codify":
-                let name = param("name") ?? "Agent Snapshot"
-                return dispatcher.snapshotAndCodify(name: name) != nil
-
-            case "diagnose", "coffer_diagnose_layout_fit":
-                let target = param("name").flatMap { name in
-                    appState.layouts.first { $0.name.caseInsensitiveCompare(name) == .orderedSame || $0.id.caseInsensitiveCompare(name) == .orderedSame }
-                }
-                let diagnosis = dispatcher.diagnoseLayoutFit(for: target)
-                appState.noteQuickAction(
-                    diagnosis.issues.isEmpty
-                        ? "Fit OK on \(diagnosis.targetScreenName) (gapless valid: \(diagnosis.isGaplessValid))"
-                        : "\(diagnosis.issues.count) min-width clamp issue(s) on \(diagnosis.targetScreenName)"
-                )
-                return true
-
-            case "restore", "coffer_restore_checkpoint":
-                _ = dispatcher.restoreCheckpoint()
-                return true
-
-            default:
-                return false
             }
+            return CofferAgentRoutes.handle(action: action, appState: appState, param: param)
 
         default:
             return false

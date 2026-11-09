@@ -1,5 +1,8 @@
 .DS_Store
 build/
+docs/
+community-notes/
+.cursor/skills/
 dist/
 DerivedData/
 *.xcuserdata

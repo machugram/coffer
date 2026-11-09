@@ -11,6 +11,24 @@
 
 set -euo pipefail
 
+open_coffer() {
+  local url="$1"
+  local token_file="${HOME}/.config/coffer/mcp.token"
+  if [[ ! -f "$token_file" ]]; then
+    echo "Coffer command token is missing. Open Coffer once so it can create ${token_file}." >&2
+    exit 1
+  fi
+  local token
+  token="$(tr -d '[:space:]' < "$token_file")"
+  if [[ ${#token} -lt 32 ]]; then
+    echo "Coffer command token in ${token_file} is unusable. Open Coffer again." >&2
+    exit 1
+  fi
+  local sep="?"
+  [[ "$url" == *'?'* ]] && sep="&"
+  open -g "${url}${sep}token=${token}"
+}
+
 cmd="${1:-help}"
 shift || true
 
@@ -39,37 +57,37 @@ case "$cmd" in
     if [[ -n "$launch" ]]; then
       url="${url}${sep}launch=true"
     fi
-    open -g "$url"
+    open_coffer "$url"
     ;;
   span)
     profile="${1:-}"
     if [[ -n "$profile" ]]; then
-      open -g "coffer://span?profile=${profile}"
+      open_coffer "coffer://span?profile=${profile}"
     else
-      open -g "coffer://span"
+      open_coffer "coffer://span"
     fi
     ;;
   rotate)
-    open -g "coffer://rotate"
+    open_coffer "coffer://rotate"
     ;;
   snap)
     placement="${1:-leftHalf}"
-    open -g "coffer://snap?placement=${placement}"
+    open_coffer "coffer://snap?placement=${placement}"
     ;;
   shield)
     mode="${1:-toggle}"
     case "$mode" in
-      on|true|1) open -g "coffer://shield?active=true" ;;
-      off|false|0) open -g "coffer://shield?active=false" ;;
-      *) open -g "coffer://shield" ;;
+      on|true|1) open_coffer "coffer://shield?active=true" ;;
+      off|false|0) open_coffer "coffer://shield?active=false" ;;
+      *) open_coffer "coffer://shield" ;;
     esac
     ;;
   focus)
     mode="${1:-work}"
-    open -g "coffer://focus?mode=${mode}"
+    open_coffer "coffer://focus?mode=${mode}"
     ;;
   undo)
-    open -g "coffer://undo"
+    open_coffer "coffer://undo"
     ;;
   *)
     cat <<EOF

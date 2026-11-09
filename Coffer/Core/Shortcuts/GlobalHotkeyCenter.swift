@@ -61,6 +61,7 @@ enum GlobalHotkeyPlan {
         case toggleEditor
         case undo
         case toggleScreenBlocking
+        case snap(QuickPlacement)
         case applyLayout(String)
     }
 
@@ -77,6 +78,9 @@ enum GlobalHotkeyPlan {
             Item(id: 2, chord: shortcuts.resolvedUndoChord, kind: .undo),
             Item(id: 3, chord: shortcuts.resolvedScreenBlockChord, kind: .toggleScreenBlocking),
         ]
+        for (index, placement) in QuickPlacement.allCases.enumerated() {
+            planned.append(Item(id: UInt32(10 + index), chord: placement.chord, kind: .snap(placement)))
+        }
         for (index, layout) in library.layouts.enumerated() {
             guard let chord = layout.shortcut?.chord.trimmingCharacters(in: .whitespacesAndNewlines),
                   !chord.isEmpty else { continue }

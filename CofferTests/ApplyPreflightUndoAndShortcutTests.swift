@@ -11,12 +11,22 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("CofferPhase4To6Tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        CofferCommandAuth.tokenFileURLOverride = tempRoot.appendingPathComponent("mcp.token")
     }
 
     override func tearDownWithError() throws {
+        CofferCommandAuth.tokenFileURLOverride = nil
         if let tempRoot {
             try? FileManager.default.removeItem(at: tempRoot)
         }
+    }
+
+    private func commandURL(_ raw: String) throws -> URL {
+        var components = try XCTUnwrap(URLComponents(string: raw))
+        var items = components.queryItems ?? []
+        items.append(URLQueryItem(name: CofferCommandAuth.queryName, value: CofferCommandAuth.ensureToken()))
+        components.queryItems = items
+        return try XCTUnwrap(components.url)
     }
 
     func testPreflightFlagsMissingAndAmbiguousWindowsAndCancelHasNoSideEffects() throws {
@@ -340,6 +350,7 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(fake.movedFrames["obs-min"], CGRect(x: 0, y: 25, width: 756, height: 957))
     }
 
+#if COFFER_AGENT
     func testMCPDispatcherInspectsTopologyTethersCompanionAndRestoresCheckpoint() throws {
         let store = CofferConfigStore(preferredRootURL: tempRoot)
         let fake = FakeWindowManager()
@@ -394,6 +405,22 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(restoreReport.restoredCount, 2)
         XCTAssertEqual(fake.movedFrames["cursor-1"], cursorFrame)
         XCTAssertEqual(fake.movedFrames["sim-1"], simFrame)
+    }
+#endif
+
+    func testWindowManagerBuildDoesNotRunAgentDeskURLs() throws {
+        #if COFFER_AGENT
+        throw XCTSkip("The CofferAgent scheme compiles the agent desk.")
+        #else
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let state = AppState(configStore: store, windowManager: FakeWindowManager())
+        XCTAssertFalse(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/windows"), appState: state))
+        XCTAssertFalse(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/stage?apps=com.apple.mail"), appState: state))
+        XCTAssertFalse(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/tether?companion=com.apple.Safari"), appState: state))
+        XCTAssertFalse(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/airplay?apps=com.apple.Safari"), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/diagnose"), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/restore"), appState: state))
+        #endif
     }
 
     func testSpanningWorkspaceAppliesAcrossMultipleMonitorsAndUndoesAllInOneCall() throws {
@@ -474,19 +501,22 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         ]
         fake.focusedWindow = fake.windows[0]
 
+        XCTAssertFalse(CofferURLCommandRouter.handle(try XCTUnwrap(URL(string: "coffer://apply?name=tria&profile=work")), appState: state))
+        XCTAssertNil(fake.movedFrames["s1"])
+
         // 1) coffer://apply?name=tria&profile=work
-        XCTAssertTrue(CofferURLCommandRouter.handle(try XCTUnwrap(URL(string: "coffer://apply?name=tria&profile=work")), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://apply?name=tria&profile=work"), appState: state))
         XCTAssertEqual(state.activeSetupProfile, .work)
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 0, y: 25, width: 756, height: 957))
         XCTAssertEqual(fake.movedFrames["o1"], CGRect(x: 756, y: 25, width: 756, height: 957))
 
         // 2) coffer://rotate swaps Left (Safari) and Right (Obsidian) and re-applies
-        XCTAssertTrue(CofferURLCommandRouter.handle(try XCTUnwrap(URL(string: "coffer://rotate")), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://rotate"), appState: state))
         XCTAssertEqual(fake.movedFrames["o1"], CGRect(x: 0, y: 25, width: 756, height: 957))
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 756, y: 25, width: 756, height: 957))
 
         // 3) coffer://snap?placement=centered
-        XCTAssertTrue(CofferURLCommandRouter.handle(try XCTUnwrap(URL(string: "coffer://snap?placement=centered")), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://snap?placement=centered"), appState: state))
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 302, y: 216, width: 907, height: 574))
     }
 
@@ -537,7 +567,7 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(state.recommendedLayout(forHour: 1, focusMode: FocusModeKind.none)?.id, "night-rig")
 
         // 2) Triggering `coffer://focus?mode=work` switches SetupProfile to `.work` and applies `work-rig` on the Ultrawide display
-        XCTAssertTrue(CofferURLCommandRouter.handle(try XCTUnwrap(URL(string: "coffer://focus?mode=work")), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://focus?mode=work"), appState: state))
         XCTAssertEqual(state.activeSetupProfile, .work)
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 1512, y: 0, width: 1720, height: 1415))
     }
@@ -700,7 +730,7 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertTrue(state.layouts.contains(where: { $0.id == "agent-rig" }))
 
         // 3) Verify coffer://mcp/diagnose URL route
-        XCTAssertTrue(CofferURLCommandRouter.handle(try XCTUnwrap(URL(string: "coffer://mcp/diagnose?name=Agent%20Rig")), appState: state))
+        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://mcp/diagnose?name=Agent%20Rig"), appState: state))
     }
 
     func testAirPlayTVDisplayResolutionAdaptationAndMCPProjectToAirPlayTV() throws {
@@ -735,7 +765,6 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         fake.displays = [builtIn, airplay1080p]
 
         let state = AppState(configStore: store, windowManager: fake)
-        let mcp = CofferMCPDispatcher(appState: state)
 
         XCTAssertTrue(airplay1080p.reference.isAirPlayOrWireless)
         XCTAssertFalse(builtIn.reference.isAirPlayOrWireless)
@@ -775,6 +804,8 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         fake.displays = [builtIn, airplay720p]
         state.syncConnectedDisplays()
 
+        #if COFFER_AGENT
+        let mcp = CofferMCPDispatcher(appState: state)
         let origCursor = CGRect(x: 40, y: 60, width: 1200, height: 850)
         let origSafari = CGRect(x: 120, y: 90, width: 900, height: 700)
         let origSimulator = CGRect(x: 200, y: 120, width: 400, height: 800)
@@ -785,17 +816,14 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
             DiscoveredWindow(id: "sim-1", processIdentifier: 3, bundleIdentifier: "com.apple.iphonesimulator", appDisplayName: "Simulator", disambiguationLabel: "Simulator (Minimized)", frame: origSimulator, isFrontmostApp: false, isMinimized: true),
         ]
 
-        // 1) Topology inspection marks Living Room Apple TV with `isAirPlayOrWireless == true`.
         let topology = mcp.inspectDesktopTopology()
         XCTAssertEqual(topology.screens.count, 2)
         XCTAssertEqual(topology.screens[1].localizedName, "Living Room Apple TV")
         XCTAssertTrue(topology.screens[1].isAirPlayOrWireless)
 
-        // 2) `coffer_project_to_airplay_tv` (via URL router) projects Safari + Simulator onto the 720p Apple TV (`X = 1512`, `640×720` each)
-        // while leaving Cursor completely untouched on the Built-in Retina Display!
         XCTAssertTrue(
             CofferURLCommandRouter.handle(
-                try XCTUnwrap(URL(string: "coffer://mcp/airplay?name=TV%20Demo&apps=com.apple.Safari,com.apple.iphonesimulator&ratio=0.5")),
+                try commandURL("coffer://mcp/airplay?name=TV%20Demo&apps=com.apple.Safari,com.apple.iphonesimulator&ratio=0.5"),
                 appState: state
             )
         )
@@ -803,11 +831,11 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(fake.movedFrames["saf-1"], CGRect(x: 1512, y: 0, width: 640, height: 720))
         XCTAssertEqual(fake.movedFrames["sim-1"], CGRect(x: 2152, y: 0, width: 640, height: 720))
 
-        // 3) `coffer_restore_checkpoint` pulls Safari & Simulator off the AirPlay TV back to their exact Mac frames.
         let undoReport = try XCTUnwrap(mcp.restoreCheckpoint())
         XCTAssertEqual(undoReport.restoredCount, 2)
         XCTAssertEqual(fake.movedFrames["saf-1"], origSafari)
         XCTAssertEqual(fake.movedFrames["sim-1"], origSimulator)
+        #endif
     }
 
     func testSoftFocusRaisesOnlyMatchedZoneWindowsWithoutOrderingUnplacedSiblingWindows() throws {
@@ -886,10 +914,14 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         let items = GlobalHotkeyPlan.items(for: snapshot)
         XCTAssertEqual(
             items.map(\.kind),
-            [.toggleEditor, .undo, .toggleScreenBlocking, .applyLayout("coding")]
+            [.toggleEditor, .undo, .toggleScreenBlocking]
+                + QuickPlacement.allCases.map { .snap($0) }
+                + [.applyLayout("coding")]
         )
         XCTAssertEqual(items.map { ShortcutValidator.normalize($0.chord) }, [
-            "opt+cmd+d", "opt+cmd+z", "opt+cmd+b", "opt+cmd+1",
+            "opt+cmd+d", "opt+cmd+z", "opt+cmd+b",
+        ] + QuickPlacement.allCases.map(\.chord) + [
+            "opt+cmd+1",
         ])
 
         let editor = HotkeyChordParser.spec(for: "opt+cmd+d")

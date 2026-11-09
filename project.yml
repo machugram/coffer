@@ -6,6 +6,14 @@ options:
   createIntermediateGroups: true
   groupSortPosition: top
 
+configs:
+  Debug: debug
+  Release: release
+  # Licensed agent desk, for running and testing.
+  Agent: debug
+  # Licensed agent desk, optimized. scripts/package-release.sh archives this.
+  AgentRelease: release
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -27,10 +35,10 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         CODE_SIGN_ENTITLEMENTS: Coffer/App/Coffer.entitlements
-        # Stable Apple Development identity. Ad-hoc "-" changes the CDHash every rebuild and TCC drops Accessibility.
+        # WONCHUNII LTD Apple Development cert (SHA-1). The common name is shared by an older cert, so the hash keeps signing unambiguous. Ad-hoc "-" changes the CDHash every rebuild and TCC drops Accessibility.
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "Apple Development: rmachu@icloud.com (AC393QSR2N)"
-        DEVELOPMENT_TEAM: 74V6ASRP4R
+        CODE_SIGN_IDENTITY: "066164F91B276B2D86BDB26762BA4CC81E71DF0B"
+        DEVELOPMENT_TEAM: GQQ72H5W85
         CODE_SIGNING_ALLOWED: true
         CODE_SIGNING_REQUIRED: true
         ENABLE_HARDENED_RUNTIME: false
@@ -38,8 +46,16 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
       configs:
+        Debug:
+          EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
         Release:
           ENABLE_HARDENED_RUNTIME: true
+          EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
+        Agent:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
+        AgentRelease:
+          ENABLE_HARDENED_RUNTIME: true
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
     dependencies:
       - sdk: Carbon.framework
 
@@ -56,10 +72,13 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Coffer.app/Contents/MacOS/Coffer"
         BUNDLE_LOADER: "$(TEST_HOST)"
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "Apple Development: rmachu@icloud.com (AC393QSR2N)"
-        DEVELOPMENT_TEAM: 74V6ASRP4R
+        CODE_SIGN_IDENTITY: "066164F91B276B2D86BDB26762BA4CC81E71DF0B"
+        DEVELOPMENT_TEAM: GQQ72H5W85
         CODE_SIGNING_ALLOWED: true
         CODE_SIGNING_REQUIRED: true
+      configs:
+        Agent:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
 
 schemes:
   Coffer:
@@ -67,6 +86,24 @@ schemes:
       targets:
         Coffer: all
         CofferTests: [test]
+    run:
+      config: Debug
     test:
+      config: Debug
       targets:
         - CofferTests
+    archive:
+      config: Release
+  CofferAgent:
+    build:
+      targets:
+        Coffer: all
+        CofferTests: [test]
+    run:
+      config: Agent
+    test:
+      config: Agent
+      targets:
+        - CofferTests
+    archive:
+      config: AgentRelease

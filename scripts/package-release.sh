@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a Release Coffer.app, sign it, and write dist/Coffer.dmg.
+# Build a licensed Coffer.app (configuration AgentRelease), sign it, and write dist/Coffer.dmg.
 # Uses Developer ID Application when that certificate is in the keychain, then notarizes
 # if NOTARY_KEYCHAIN_PROFILE is set (xcrun notarytool store-credentials).
 # Falls back to the stable Apple Development identity so local installs keep Accessibility.
@@ -7,41 +7,76 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${COFFER_DERIVED_DATA:-$ROOT/build/ReleaseDerived}"
-APP="$DERIVED/Build/Products/Release/Coffer.app"
+APP="$DERIVED/Build/Products/AgentRelease/Coffer.app"
 DIST="$ROOT/dist"
 DMG="$DIST/Coffer.dmg"
 
 cd "$ROOT"
 xcodegen generate
 xcodebuild \
-  -scheme Coffer \
-  -configuration Release \
+  -scheme CofferAgent \
+  -configuration AgentRelease \
   -destination 'platform=macOS' \
   -derivedDataPath "$DERIVED" \
   build
 
 if [[ ! -d "$APP" ]]; then
-  echo "Release app was not produced at $APP" >&2
+  echo "AgentRelease app was not produced at $APP" >&2
   exit 1
 fi
 
-identity_named() {
-  security find-identity -v -p codesigning | sed -n "s/.*\"\\($1:[^\"]*\\)\".*/\\1/p" | head -1
+# WONCHUNII LTD. Prefer Developer ID Application on this team so other Macs can run the disk image.
+TEAM_ID="GQQ72H5W85"
+pick_identity() {
+  python3 - "$1" "$TEAM_ID" << 'PY'
+import subprocess, sys
+from email.utils import parsedate_to_datetime
+prefix, team = sys.argv[1], sys.argv[2]
+text = subprocess.check_output(["security", "find-identity", "-v", "-p", "codesigning"], text=True)
+idents = []
+for line in text.splitlines():
+    if '"' not in line or ")" not in line:
+        continue
+    hash_ = line.split(")", 1)[1].strip().split()[0]
+    name = line.split('"', 2)[1]
+    if name.startswith(prefix + ":"):
+        idents.append((hash_, name))
+best = None
+for hash_, name in idents:
+    pems = subprocess.check_output(["security", "find-certificate", "-a", "-c", name, "-p"])
+    parts = [b"-----BEGIN CERTIFICATE-----" + c for c in pems.split(b"-----BEGIN CERTIFICATE-----") if c.strip()]
+    for pem in parts:
+        info = subprocess.check_output(["openssl", "x509", "-noout", "-subject", "-dates", "-fingerprint", "-sha1"], input=pem, text=True)
+        fp = ou = end = ""
+        for row in info.splitlines():
+            if row.startswith("SHA1 Fingerprint="):
+                fp = row.split("=", 1)[1].replace(":", "").upper()
+            elif row.startswith("notAfter="):
+                end = row.split("=", 1)[1]
+            elif row.startswith("subject="):
+                ou = next((p[3:] for p in row.split("/") if p.startswith("OU=")), "")
+        if fp == hash_.upper() and ou == team:
+            when = parsedate_to_datetime(end)
+            if best is None or when > best[0]:
+                best = (when, hash_)
+if best:
+    print(best[1])
+PY
 }
 
-DEVELOPER_ID="$(identity_named "Developer ID Application")"
-DEVELOPMENT_ID="$(identity_named "Apple Development")"
+DEVELOPER_ID="$(pick_identity "Developer ID Application")"
+DEVELOPMENT_ID="$(pick_identity "Apple Development")"
 DISTRIBUTABLE=0
 if [[ -n "$DEVELOPER_ID" ]]; then
   IDENTITY="$DEVELOPER_ID"
   DISTRIBUTABLE=1
 elif [[ -n "$DEVELOPMENT_ID" ]]; then
   IDENTITY="$DEVELOPMENT_ID"
-  echo "No Developer ID Application certificate in the keychain."
-  echo "Signing with: $IDENTITY"
-  echo "Gatekeeper will block this disk image on any Mac that is not signed into this developer team."
+  echo "No Developer ID Application certificate for team $TEAM_ID."
+  echo "Signing with Apple Development $IDENTITY"
+  echo "Gatekeeper will block this disk image on other Macs until a Developer ID Application certificate for WONCHUNII LTD is installed."
 else
-  echo "No Apple code signing identity found." >&2
+  echo "No code signing identity for team $TEAM_ID." >&2
   exit 1
 fi
 

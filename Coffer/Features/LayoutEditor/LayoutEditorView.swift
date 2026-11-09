@@ -982,6 +982,15 @@ struct LayoutEditorView: View {
 
     private var bottomDockSection: some View {
         VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Text("Snap")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("⌃⌥")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                QuickSnapKeys()
+            }
             // Row 1: Compact Zone Controls + Running App Pills
             HStack(spacing: 8) {
                 // Selected Zone Mini-Inspector

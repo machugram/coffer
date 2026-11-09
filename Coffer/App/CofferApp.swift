@@ -36,6 +36,7 @@ struct CofferApp: App {
 final class CofferAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         ProcessInfo.processInfo.disableAutomaticTermination("Coffer menu-bar agent")
+        _ = CofferCommandAuth.ensureToken()
         NSApp.activate(ignoringOtherApps: true)
     }
 }

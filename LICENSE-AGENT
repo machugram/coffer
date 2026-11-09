@@ -1,0 +1,19 @@
+Coffer Agent Desk License
+
+Copyright © 2026 Rexford Machu
+
+This license covers:
+
+- Coffer/Core/MCP/CofferMCPTools.swift
+- Coffer/Core/MCP/CofferAgentRoutes.swift
+- scripts/coffer-mcp-agent
+
+You may read these files.
+
+You may build and run them only under a paid Coffer license (the student pass or the indie license), on the number of Macs that license allows.
+
+You may not ship these files, or a binary built from them, in another product. You may not sell them.
+
+The Coffer scheme does not compile these Swift files. The CofferAgent scheme does. scripts/coffer-mcp stays on the window-manager license and does not register these tools.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
