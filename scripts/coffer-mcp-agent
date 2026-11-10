@@ -24,6 +24,41 @@ coffer_query = free.coffer_query
 _text = free._text
 CONFIG_ROOT = free.CONFIG_ROOT
 
+
+def _machine_id():
+    try:
+        text = subprocess.check_output(
+            ["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    for line in text.splitlines():
+        if "IOPlatformUUID" not in line or "=" not in line:
+            continue
+        return line.split("=", 1)[1].strip().strip('"')
+    return "unknown"
+
+
+def agent_desk_error():
+    """The app is the signature check. This only reports a missing or expired file."""
+    path = Path(CONFIG_ROOT) / "license.json"
+    if not path.is_file():
+        return (
+            "The agent desk needs a Coffer license at %s. This Mac's seat id is %s."
+            % (path, _machine_id())
+        )
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return "Coffer license at %s is unreadable." % path
+    expires = data.get("expires")
+    if isinstance(expires, str) and expires.endswith("Z"):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        if expires <= now:
+            return "This Coffer license expired on %s." % expires
+    return None
+
 def _load_quartz():
     cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
     cg = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
@@ -556,6 +591,10 @@ PAID_TOOLS = [
 
 
 def handle_paid(name, args):
+    if name not in {tool["name"] for tool in PAID_TOOLS}:
+        return None
+    if error := agent_desk_error():
+        return _text(error, error=True)
     if name == "coffer_build_screen":
         return build_screen(args.get("apps"), args.get("screen", ""))
     if name == "coffer_list_windows":

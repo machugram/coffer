@@ -161,6 +161,8 @@ enum CofferURLCommandRouter {
             if CofferFreeRoutes.handle(action: action, appState: appState, param: param) {
                 return true
             }
+            // The agent desk fails closed. A missing, expired, or unseated license never reaches the route.
+            guard CofferLicenseVerifier.allowsAgentDesk() else { return false }
             return CofferAgentRoutes.handle(action: action, appState: appState, param: param)
 
         default:

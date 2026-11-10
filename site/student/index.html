@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Developer Pack — Coffer</title>
+  <meta name="description" content="The Coffer agent desk is free for a verified GitHub student, on three Macs." />
+  <meta name="theme-color" id="theme-color" content="#2c2826" />
+  <link rel="stylesheet" href="https://fonts.bunny.net/css?family=geist:400,500,600" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('coffer-theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --background: #fff;
+      --foreground: #2c2826;
+      --muted: #fafaf9;
+      --muted-foreground: #756f6c;
+      --border: #eae8e6;
+      --primary: #413030;
+      --primary-foreground: #f3f2f1;
+      --secondary: #fafaf9;
+      --radius: 0.5rem;
+      --frame-radius: 0.75rem;
+      --site-content-width: 48rem;
+      --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: light;
+    }
+
+    html.dark {
+      --background: #141110;
+      --foreground: #eae8e6;
+      --muted: #211e1c;
+      --muted-foreground: #a5a09c;
+      --border: #ffffff1a;
+      --primary: #f3f2f1;
+      --primary-foreground: #2c2826;
+      --secondary: #211e1c;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, a, input, textarea { font-family: inherit; }
+    :focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+
+    .chrome { position: sticky; top: 0; z-index: 40; background: var(--background); }
+    .announce {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-height: 2.75rem;
+      padding: 0.4rem 1rem;
+      background: var(--foreground);
+      color: var(--background);
+      font-size: 0.875rem;
+      text-align: center;
+    }
+    header { height: 3.5rem; border-bottom: 1px solid var(--border); background: var(--background); }
+    .bar {
+      max-width: 80rem;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .brand { font-weight: 600; letter-spacing: -0.02em; }
+    header nav { display: flex; align-items: center; gap: 1.25rem; }
+    header nav a, header nav button {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 0.875rem;
+      color: var(--foreground);
+      opacity: 0.7;
+      cursor: pointer;
+    }
+    header nav a:hover, header nav button:hover { opacity: 1; }
+
+    .hero {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      align-items: flex-end;
+      min-height: 28rem;
+      padding: 7.5rem 1.25rem 2.5rem;
+    }
+    .hero-photo {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+    }
+    .hero-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .hero-photo .only-dark { display: none; }
+    html.dark .hero-photo .only-light { display: none; }
+    html.dark .hero-photo .only-dark { display: block; }
+    .hero-copy { max-width: 36rem; }
+    .wordmark { margin: 0 0 0.75rem; font-weight: 600; letter-spacing: -0.02em; }
+    h1 {
+      margin: 0;
+      font-size: min(2.25rem, max(1.875rem, calc(7.4vw - 2.5px)));
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .lede {
+      margin: 1rem 0 0;
+      max-width: 36rem;
+      color: var(--muted-foreground);
+      font-size: 1rem;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      height: 2.25rem;
+      padding: 0 0.9rem;
+      border: 0;
+      border-radius: var(--radius);
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .btn.quiet {
+      background: var(--secondary);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+    }
+    .status {
+      margin: 1rem 0 0;
+      max-width: 36rem;
+      color: var(--foreground);
+      font-size: 0.875rem;
+    }
+    .status a { text-decoration: underline; text-underline-offset: 0.15em; }
+
+    .feature {
+      max-width: var(--site-content-width);
+      margin: 0 auto;
+      padding: 1rem 1.25rem 4rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .rows { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+    .row {
+      display: grid;
+      grid-template-columns: 7rem 1fr;
+      gap: 1rem;
+      padding: 1rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .row b { font-weight: 600; letter-spacing: -0.02em; }
+    .row span { color: var(--muted-foreground); font-size: 0.875rem; }
+    @media (max-width: 640px) {
+      .row { grid-template-columns: 1fr; gap: 0.25rem; }
+    }
+
+    form { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+    label { font-size: 0.875rem; font-weight: 600; letter-spacing: -0.01em; }
+    textarea {
+      width: min(100%, 28rem);
+      min-height: 6.5rem;
+      padding: 0.8rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      background: var(--muted);
+      color: var(--foreground);
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    pre {
+      margin: 0;
+      width: min(100%, 36rem);
+      padding: 1rem 1.1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      background: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+    .hint { margin: 0; color: var(--muted-foreground); font-size: 0.875rem; }
+    [hidden] { display: none !important; }
+
+    footer {
+      background: var(--muted);
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+      padding: 4rem 1.25rem 3rem;
+    }
+    footer .bar {
+      max-width: 80rem;
+      height: auto;
+      padding: 0;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="chrome">
+    <a class="announce" href="/#install">macOS 14 and later. Layouts stay on this Mac <span aria-hidden="true">→</span></a>
+    <header>
+      <div class="bar">
+        <a class="brand" href="/">Coffer</a>
+        <nav>
+          <a href="/#studio">Studio</a>
+          <a href="/#notes">Notes</a>
+          <a href="/#pricing">Pricing</a>
+          <a href="/#install">Build</a>
+          <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
+        </nav>
+      </div>
+    </header>
+  </div>
+
+  <main>
+    <section class="hero">
+      <div class="hero-photo" aria-hidden="true">
+        <img class="only-light" src="/media/hero-light.webp" alt="" />
+        <img class="only-dark" src="/media/hero-dark.webp" alt="" />
+      </div>
+      <div class="hero-copy">
+        <p class="wordmark">Coffer</p>
+        <h1>The agent desk, free for a verified student.</h1>
+        <p class="lede">The GitHub Student Developer Pack includes tether, stage, AirPlay, the titled window list, and one-call placement. The window manager stays free for everyone.</p>
+        <div class="actions">
+          <a class="btn" id="github" href="/student/github">Continue with GitHub</a>
+          <a class="btn quiet" href="https://education.github.com/pack">Get the pack</a>
+        </div>
+        <p class="status" id="status" hidden></p>
+      </div>
+    </section>
+
+    <section class="feature">
+      <div class="rows">
+        <div class="row">
+          <b>$0</b>
+          <span>Free while GitHub Education says this account is a student. GitHub’s own check lasts about two years, then the student reverifies.</span>
+        </div>
+        <div class="row">
+          <b>3 Macs</b>
+          <span>The license names up to three machines. A new file replaces the old one.</span>
+        </div>
+        <div class="row">
+          <b>No account</b>
+          <span>Coffer does not keep a password. GitHub is the check, and the license file stays on the Mac.</span>
+        </div>
+      </div>
+
+      <form id="seat-form" hidden>
+        <label for="seats">Mac seat ids</label>
+        <textarea id="seats" name="seats" spellcheck="false" placeholder="One IOPlatformUUID per line"></textarea>
+        <button class="btn" type="submit">Download the license</button>
+        <p class="hint" id="license-hint">Save the file as ~/.config/coffer/license.json. The agent desk reads it on this Mac.</p>
+        <pre>ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}'</pre>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <div class="bar">
+      <span>Coffer · macOS 14+</span>
+      <span>No telemetry · on-demand Accessibility</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('theme-toggle');
+      var sync = function () {
+        var dark = document.documentElement.classList.contains('dark');
+        btn.textContent = dark ? 'Light' : 'Dark';
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      };
+      sync();
+      btn.addEventListener('click', function () {
+        document.documentElement.classList.toggle('dark');
+        var dark = document.documentElement.classList.contains('dark');
+        try { localStorage.setItem('coffer-theme', dark ? 'dark' : 'light'); } catch (e) {}
+        sync();
+      });
+
+      var status = document.getElementById('status');
+      var form = document.getElementById('seat-form');
+      var github = document.getElementById('github');
+      var notice = new URLSearchParams(location.search).get('notice');
+      var notices = {
+        unconfigured: 'GitHub sign-in is not configured on this site yet.',
+        denied: 'GitHub sign-in was cancelled.',
+        state: 'That sign-in did not match. Try again.',
+        'not-student': 'This GitHub account is not a verified student. Join the Student Developer Pack, then come back.',
+        error: 'GitHub did not confirm the account. Try again.'
+      };
+
+      function show(text) {
+        status.hidden = false;
+        status.textContent = text;
+      }
+
+      if (notices[notice]) show(notices[notice]);
+
+      fetch('/student/session', { headers: { Accept: 'application/json' } })
+        .then(function (response) {
+          if (!response.ok) throw new Error('session');
+          return response.json();
+        })
+        .then(function (session) {
+          if (!session || !session.student) return;
+          github.hidden = true;
+          form.hidden = false;
+          show('GitHub confirmed @' + session.login + '. Add the seat id for each Mac, up to three.');
+        })
+        .catch(function () {
+          if (!status.textContent) show('Sign-in runs on the published site.');
+        });
+
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var seats = document.getElementById('seats').value
+          .split(/[\s,]+/)
+          .map(function (seat) { return seat.trim(); })
+          .filter(Boolean);
+        var hint = document.getElementById('license-hint');
+        hint.textContent = 'Asking for the license…';
+        fetch('/student/license', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ seats: seats })
+        }).then(function (response) {
+          return response.json().then(function (body) {
+            return { ok: response.ok, body: body };
+          });
+        }).then(function (result) {
+          if (!result.ok) {
+            hint.textContent = (result.body && result.body.error) || 'The license was not issued.';
+            return;
+          }
+          var blob = new Blob([JSON.stringify(result.body, null, 2) + '\n'], { type: 'application/json' });
+          var link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = 'license.json';
+          link.click();
+          URL.revokeObjectURL(link.href);
+          hint.textContent = 'Save the file as ~/.config/coffer/license.json. The agent desk reads it on this Mac.';
+        }).catch(function () {
+          hint.textContent = 'The license was not issued.';
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

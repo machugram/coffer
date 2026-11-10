@@ -1,0 +1,143 @@
+#!/usr/bin/env swift
+import CryptoKit
+import Foundation
+
+// Signs ~/.config/coffer/license.json. The canonical text must match
+// CofferLicenseVerifier.canonicalMessage, locked by CofferLicenseTests.
+
+let keyURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent(".config/coffer/license-signing.key")
+
+func fail(_ message: String) -> Never {
+    fputs(message + "\n", stderr)
+    exit(1)
+}
+
+func machineID() -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/sbin/ioreg")
+    process.arguments = ["-rd1", "-c", "IOPlatformExpertDevice"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    do {
+        try process.run()
+    } catch {
+        fail("could not read IOPlatformUUID")
+    }
+    process.waitUntilExit()
+    let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    for line in text.split(separator: "\n") where line.contains("IOPlatformUUID") && line.contains("=") {
+        let value = line.split(separator: "=", maxSplits: 1).last
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+        if let value, !value.isEmpty { return value }
+    }
+    fail("could not read IOPlatformUUID")
+}
+
+func canonical(plan: String, github: String, expires: String?, seats: [String]) -> Data {
+    let seatList = Array(Set(seats.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })).sorted().joined(separator: ",")
+    let expiry = expires?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "-"
+    return Data("v1\nplan \(plan)\ngithub \(github)\nexpires \(expiry)\nseats \(seatList)\n".utf8)
+}
+
+func issue(arguments: ArraySlice<String>) {
+    var plan = ""
+    var github = ""
+    var expires = ""
+    var seats: [String] = []
+    var out = ""
+    var index = arguments.startIndex
+    while index < arguments.endIndex {
+        let flag = arguments[index]
+        index = arguments.index(after: index)
+        guard index < arguments.endIndex || flag == "--help" else { fail("missing value for \(flag)") }
+        switch flag {
+        case "--plan":
+            plan = arguments[index]
+            index = arguments.index(after: index)
+        case "--github":
+            github = arguments[index]
+            index = arguments.index(after: index)
+        case "--expires":
+            expires = arguments[index]
+            index = arguments.index(after: index)
+        case "--seat":
+            seats.append(arguments[index])
+            index = arguments.index(after: index)
+        case "--out":
+            out = arguments[index]
+            index = arguments.index(after: index)
+        default:
+            fail("unknown option \(flag)")
+        }
+    }
+    guard plan == "student" || plan == "indie" else { fail("plan must be student or indie") }
+    guard !github.isEmpty, github.allSatisfy(\.isNumber) else { fail("github must be a numeric user id") }
+    let uniqueSeats = Array(Set(seats.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+    guard (1...3).contains(uniqueSeats.count) else { fail("a license seats 1 to 3 Macs") }
+    let expiryText = expires.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    if plan == "student" && expiryText == nil { fail("a student license needs --expires") }
+    if let expiryText {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        guard formatter.date(from: expiryText) != nil else { fail("expires must be like 2028-11-09T00:00:00Z") }
+    }
+    guard FileManager.default.fileExists(atPath: keyURL.path) else {
+        fail("signing key is missing at \(keyURL.path)")
+    }
+    let privateKey: Curve25519.Signing.PrivateKey
+    do {
+        privateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: keyURL))
+    } catch {
+        fail("could not read the signing key")
+    }
+    let message = canonical(plan: plan, github: github, expires: expiryText, seats: uniqueSeats)
+    let signature: Data
+    do {
+        signature = try privateKey.signature(for: message)
+    } catch {
+        fail("could not sign the license")
+    }
+    var object: [String: Any] = [
+        "v": 1,
+        "plan": plan,
+        "github": github,
+        "seats": uniqueSeats.map { $0.lowercased() }.sorted(),
+        "signature": signature.base64EncodedString(),
+    ]
+    if let expiryText { object["expires"] = expiryText }
+    let data: Data
+    do {
+        data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+    } catch {
+        fail("could not encode the license")
+    }
+    if out.isEmpty {
+        FileHandle.standardOutput.write(data)
+        FileHandle.standardOutput.write(Data("\n".utf8))
+        return
+    }
+    let url = URL(fileURLWithPath: out)
+    do {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    } catch {
+        fail("could not write \(out)")
+    }
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+switch arguments.first {
+case "machine":
+    print(machineID())
+case "issue":
+    issue(arguments: arguments.dropFirst())
+default:
+    fail("usage: coffer-license machine | issue --plan student|indie --github <id> --seat <uuid> [--seat <uuid>] [--expires <utc>] [--out <path>]")
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

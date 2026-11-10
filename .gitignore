@@ -10,6 +10,8 @@ DerivedData/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
 .swiftpm/
+license-signing.key
+license.json
 xcuserdata/
 *.moved-aside
 *.pbxuser
