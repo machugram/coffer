@@ -13,13 +13,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sign:
-    # Skip on forks and when ASC secrets are unset so public pushes do not fail red.
+  # A cheap Linux job reads the secrets, so macOS runners are only used when signing can happen.
+  gate:
     if: github.repository == 'machugram/coffer'
-    runs-on: macos-latest
-    timeout-minutes: 60
-    permissions:
-      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
     steps:
       # The secrets context is not available in a job-level if, so check here and skip the rest.
       - name: Check signing secrets
@@ -35,15 +34,20 @@ jobs:
             echo "App Store Connect secrets are not set; skipping signing."
           fi
 
+  sign:
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
       - uses: actions/checkout@v4
-        if: steps.gate.outputs.ready == 'true'
 
       - name: Install XcodeGen
-        if: steps.gate.outputs.ready == 'true'
         run: brew install xcodegen
 
       - name: Sign and notarize
-        if: steps.gate.outputs.ready == 'true'
         env:
           COFFER_SKIP_SITE_COPY: "1"
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
@@ -53,7 +57,6 @@ jobs:
         run: scripts/sign-develop.sh
 
       - name: Record the checksum
-        if: steps.gate.outputs.ready == 'true'
         run: |
           {
             echo "### Coffer.dmg"
@@ -64,7 +67,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
-        if: steps.gate.outputs.ready == 'true'
         with:
           name: Coffer.dmg
           path: |
@@ -76,7 +78,6 @@ jobs:
       # releases/download/v<MARKETING_VERSION>/Coffer.dmg. Bump MARKETING_VERSION in project.yml
       # to cut a new release; pushes that keep the version replace the files on the existing one.
       - name: Publish the GitHub release
-        if: steps.gate.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
