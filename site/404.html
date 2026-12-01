@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Page not found — Coffer</title>
+  <meta name="description" content="This address is not a page on the Coffer site." />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" id="theme-color" content="#2c2826" />
+  <link rel="stylesheet" href="https://fonts.bunny.net/css?family=geist:400,500,600" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('coffer-theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --background: #fff;
+      --foreground: #2c2826;
+      --muted: #fafaf9;
+      --muted-foreground: #756f6c;
+      --border: #eae8e6;
+      --primary: #413030;
+      --primary-foreground: #f3f2f1;
+      --secondary: #fafaf9;
+      --radius: 0.5rem;
+      --frame-radius: 0.75rem;
+      --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: light;
+    }
+
+    html.dark {
+      --background: #141110;
+      --foreground: #eae8e6;
+      --muted: #211e1c;
+      --muted-foreground: #a5a09c;
+      --border: #ffffff1a;
+      --primary: #f3f2f1;
+      --primary-foreground: #2c2826;
+      --secondary: #211e1c;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button, a { font-family: inherit; }
+    :focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+
+    .chrome {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--background);
+    }
+
+    .announce {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-height: 2.75rem;
+      padding: 0.4rem 1rem;
+      background: var(--foreground);
+      color: var(--background);
+      font-size: 0.875rem;
+      text-align: center;
+    }
+
+    header {
+      height: 3.5rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--background);
+    }
+
+    .bar {
+      max-width: 80rem;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand { font-weight: 600; letter-spacing: -0.02em; }
+
+    header nav {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    header nav a,
+    header nav button {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 0.875rem;
+      color: var(--foreground);
+      opacity: 0.7;
+      cursor: pointer;
+    }
+
+    header nav a:hover,
+    header nav button:hover { opacity: 1; }
+
+    main {
+      position: relative;
+      isolation: isolate;
+      flex: 1;
+      display: flex;
+      align-items: flex-end;
+      padding: 7.5rem 1.25rem 4rem;
+    }
+
+    .hero-photo {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
+    }
+
+    .hero-photo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .hero-photo .only-dark { display: none; }
+    html.dark .hero-photo .only-light { display: none; }
+    html.dark .hero-photo .only-dark { display: block; }
+
+    .copy { max-width: 36rem; }
+
+    .wordmark {
+      margin: 0 0 0.75rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: min(2.25rem, max(1.875rem, calc(7.4vw - 2.5px)));
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+
+    .lede {
+      margin: 1rem 0 0;
+      max-width: 36rem;
+      color: var(--muted-foreground);
+      font-size: 1rem;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+
+    .path {
+      display: inline-block;
+      margin: 1.25rem 0 0;
+      padding: 0.7rem 0.85rem;
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      background: color-mix(in srgb, var(--muted) 88%, transparent);
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      color: var(--foreground);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 1.5rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      height: 2.25rem;
+      padding: 0 0.9rem;
+      border-radius: var(--radius);
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1;
+    }
+
+    .btn.quiet {
+      background: var(--secondary);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+    }
+
+    footer {
+      background: var(--muted);
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+      padding: 4rem 1.25rem 3rem;
+    }
+
+    footer .bar {
+      max-width: 80rem;
+      height: auto;
+      padding: 0;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="chrome">
+    <a class="announce" href="/#install">macOS 14 and later. Layouts stay on this Mac <span aria-hidden="true">→</span></a>
+    <header>
+      <div class="bar">
+        <a class="brand" href="/">Coffer</a>
+        <nav>
+          <a href="/#studio">Studio</a>
+          <a href="/#notes">Notes</a>
+          <a href="/#pricing">Free</a>
+          <a href="/#install">Install</a>
+          <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
+        </nav>
+      </div>
+    </header>
+  </div>
+
+  <main>
+    <div class="hero-photo" aria-hidden="true">
+      <img class="only-light" src="/media/hero-light.webp" alt="" />
+      <img class="only-dark" src="/media/hero-dark.webp" alt="" />
+    </div>
+    <div class="copy">
+      <p class="wordmark">Coffer</p>
+      <h1>This address isn't a page.</h1>
+      <p class="lede">Nothing is published here. Coffer is free for now. The latest build is on GitHub Releases.</p>
+      <p class="path" id="path">This address</p>
+      <div class="actions">
+        <a class="btn" href="/">Back to the homepage</a>
+        <a class="btn quiet" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="bar">
+      <span>Coffer · macOS 14+</span>
+      <span>No telemetry · on-demand Accessibility</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var path = document.getElementById('path');
+      var shown = location.pathname || '/';
+      if (location.search) shown += location.search;
+      if (shown === '/404.html') shown = '/';
+      path.textContent = shown;
+
+      var btn = document.getElementById('theme-toggle');
+      var sync = function () {
+        var dark = document.documentElement.classList.contains('dark');
+        btn.textContent = dark ? 'Light' : 'Dark';
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      };
+      sync();
+      btn.addEventListener('click', function () {
+        document.documentElement.classList.toggle('dark');
+        var dark = document.documentElement.classList.contains('dark');
+        try { localStorage.setItem('coffer-theme', dark ? 'dark' : 'light'); } catch (e) {}
+        sync();
+      });
+    })();
+  </script>
+</body>
+</html>

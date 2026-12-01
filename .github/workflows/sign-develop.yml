@@ -1,0 +1,91 @@
+name: Sign develop
+
+on:
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-develop
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    # Skip on forks and when ASC secrets are unset so public pushes do not fail red.
+    if: github.repository == 'machugram/coffer'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      # The secrets context is not available in a job-level if, so check here and skip the rest.
+      - name: Check signing secrets
+        id: gate
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          if [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$API_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "App Store Connect secrets are not set; skipping signing."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+
+      - name: Install XcodeGen
+        if: steps.gate.outputs.ready == 'true'
+        run: brew install xcodegen
+
+      - name: Sign and notarize
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          COFFER_SKIP_SITE_COPY: "1"
+          DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: scripts/sign-develop.sh
+
+      - name: Record the checksum
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          {
+            echo "### Coffer.dmg"
+            echo
+            echo '```'
+            cat dist/Coffer.dmg.sha256
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          name: Coffer.dmg
+          path: |
+            dist/Coffer.dmg
+            dist/Coffer.dmg.sha256
+          retention-days: 30
+
+      # The site's Download buttons and packaging/coffer.cask.rb point at
+      # releases/download/v<MARKETING_VERSION>/Coffer.dmg. Bump MARKETING_VERSION in project.yml
+      # to cut a new release; pushes that keep the version replace the files on the existing one.
+      - name: Publish the GitHub release
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -n 1)"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/Coffer.dmg dist/Coffer.dmg.sha256 --clobber
+          else
+            gh release create "$tag" dist/Coffer.dmg dist/Coffer.dmg.sha256 \
+              --target "$GITHUB_SHA" --title "Coffer $version" \
+              --notes "Notarized disk image built from \`$GITHUB_SHA\`. Verify with the attached .sha256 file."
+          fi

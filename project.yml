@@ -1,0 +1,118 @@
+name: Coffer
+options:
+  bundleIdPrefix: app.coffer
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configs:
+  Debug: debug
+  Release: release
+  # Agent desk, for running and testing.
+  Agent: debug
+  # Agent desk, optimized. scripts/package-release.sh archives this.
+  AgentRelease: release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+targets:
+  Coffer:
+    type: application
+    platform: macOS
+    sources:
+      - path: Coffer
+      - path: scripts/coffer-mcp
+        type: file
+        buildPhase: resources
+      - path: scripts/coffer-mcp-agent
+        type: file
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Coffer
+        PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos
+        INFOPLIST_FILE: Coffer/App/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        CODE_SIGN_ENTITLEMENTS: Coffer/App/Coffer.entitlements
+        # Defaults come from scripts/generate-xcodeproj.sh. Forks: export
+        # DEVELOPMENT_TEAM / CODE_SIGN_STYLE / CODE_SIGN_IDENTITY then run that script
+        # (see CONTRIBUTING.md). Ad-hoc "-" changes the CDHash every rebuild and TCC drops.
+        CODE_SIGN_STYLE: ${CODE_SIGN_STYLE}
+        CODE_SIGN_IDENTITY: ${CODE_SIGN_IDENTITY}
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CODE_SIGNING_ALLOWED: true
+        CODE_SIGNING_REQUIRED: true
+        ENABLE_HARDENED_RUNTIME: false
+        COMBINE_HIDPI_IMAGES: true
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+      configs:
+        Debug:
+          EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
+        Release:
+          ENABLE_HARDENED_RUNTIME: true
+          EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
+        Agent:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
+        AgentRelease:
+          ENABLE_HARDENED_RUNTIME: true
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
+    dependencies:
+      - sdk: Carbon.framework
+
+  CofferTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: CofferTests
+    dependencies:
+      - target: Coffer
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Coffer.app/Contents/MacOS/Coffer"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: ${CODE_SIGN_STYLE}
+        CODE_SIGN_IDENTITY: ${CODE_SIGN_IDENTITY}
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CODE_SIGNING_ALLOWED: true
+        CODE_SIGNING_REQUIRED: true
+      configs:
+        Agent:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
+
+schemes:
+  Coffer:
+    build:
+      targets:
+        Coffer: all
+        CofferTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - CofferTests
+    archive:
+      config: Release
+  CofferAgent:
+    build:
+      targets:
+        Coffer: all
+        CofferTests: [test]
+    run:
+      config: Agent
+    test:
+      config: Agent
+      targets:
+        - CofferTests
+    archive:
+      config: AgentRelease

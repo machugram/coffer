@@ -1,0 +1,57 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mcp:
+    name: MCP script
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MCP script
+        run: python3 -I -m unittest discover -s scripts/tests -v
+
+  app:
+    name: App (${{ matrix.scheme }})
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [Coffer, CofferAgent]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the project
+        run: scripts/generate-xcodeproj.sh
+
+      # The project pins a local Apple Development certificate, which the runner does not have.
+      # Ad-hoc signing is enough to run the unit tests.
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Coffer.xcodeproj \
+            -scheme "${{ matrix.scheme }}" \
+            -destination 'platform=macOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            | tail -n 80

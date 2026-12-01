@@ -1,0 +1,132 @@
+# Coffer
+
+[![Test](https://github.com/machugram/coffer/actions/workflows/test.yml/badge.svg?branch=develop)](https://github.com/machugram/coffer/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-lightgrey)
+![Swift](https://img.shields.io/badge/Swift-SwiftUI-orange)
+
+Named, gapless workspaces for macOS. You draw zones on a canvas, assign apps, and apply the layout. Every window move is previewed, confirmed, and reversible.
+
+[![Layout editor for the tria workspace](site/media/canvas.png)](https://coffer.magio.ie)
+
+[coffer.magio.ie](https://coffer.magio.ie) · Default branch: [`develop`](https://github.com/machugram/coffer/tree/develop)
+
+## Why it is interesting to read
+
+- **A pure layout core.** `ZonePartitionEngine` turns a zone tree into screen rectangles with no gaps and no overlaps. It has no side effects, so the invariant is unit-tested directly ([ZonePartitionEngineTests](CofferTests/ZonePartitionEngineTests.swift)).
+- **Two narrow seams for side effects.** Everything that touches the system goes through a validated JSON store under `~/.config/coffer/` or the `WindowManaging` protocol over the Accessibility API. The rest of the app runs against fakes in tests.
+- **Idle means idle.** No daemon, no window polling, no analytics, and no automatic apply on display change or wake. Work starts only when a user, script, or agent asks for it.
+- **Agent-safe automation.** Commands arrive as `coffer://` URLs. Each one that carries `rid=<id>` writes a receipt, so an MCP client learns whether the move actually happened instead of assuming it did.
+- **One codebase, two builds.** The `Coffer` scheme is the window manager. The `CofferAgent` scheme compiles in the MCP placement routes. The split is done with a compilation condition and a stub, not a runtime flag.
+
+Read the full design in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): context diagram, component map, apply pipeline, and the decisions behind them.
+
+## Project layout
+
+```text
+Coffer/
+  App/                 App entry, AppState (single source of truth)
+  Core/Layouts/        Models, zone partitioning, validation, config store
+  Core/WindowManagement/  WindowManaging seam, apply coordinator, screen shields
+  Core/MCP/            coffer:// command router, MCP routes (agent desk behind COFFER_AGENT)
+  Core/Shortcuts/      Global shortcut handling
+  Features/            SwiftUI: layout editor, quick actions, permissions, feedback
+CofferTests/           XCTest unit tests
+scripts/               coffer CLI, coffer-mcp server, build and packaging scripts
+site/                  Static marketing site (Cloudflare Pages)
+```
+
+## Window manager and agent desk
+
+| Piece | Scheme | Role |
+| --- | --- | --- |
+| Window manager | `Coffer` | Layout editor, shortcuts, apply/undo, free MCP tools |
+| Agent desk | `CofferAgent` | Adds MCP placement (`coffer_build_screen`, tether, stage, AirPlay, titled windows) |
+
+Both are MIT licensed and free to build and run.
+
+## Build from source
+
+macOS 14 or later, Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```bash
+scripts/generate-xcodeproj.sh
+xcodebuild -scheme Coffer -destination 'platform=macOS' -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Debug/Coffer.app
+```
+
+Agent desk:
+
+```bash
+xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS' -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Agent/Coffer.app
+```
+
+On first launch, allow Coffer under **System Settings → Privacy & Security → Accessibility**. Without that grant, window titles and placement do not work.
+
+Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). Notarized disk images are on [GitHub Releases](https://github.com/machugram/coffer/releases), and `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds the same source (read [scripts/install.sh](scripts/install.sh) first if you pipe scripts to a shell).
+
+## Tests
+
+```bash
+python3 -I -m unittest discover -s scripts/tests  # MCP script
+scripts/generate-xcodeproj.sh
+xcodebuild test -scheme Coffer -destination 'platform=macOS' -derivedDataPath build/DerivedData \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+```
+
+CI runs both on every pull request, for both the `Coffer` and `CofferAgent` schemes.
+
+## MCP / agent
+
+Open Coffer once so it writes `~/.config/coffer/mcp.token`. Then connect a client.
+
+**Claude Code.** The repo ships a project-scoped [`.mcp.json`](.mcp.json) that starts `scripts/coffer-mcp-agent`. Run `claude` in the repo and approve the `coffer` server. To use it from any directory:
+
+```bash
+claude mcp add --scope user coffer -- /path/to/coffer/scripts/coffer-mcp-agent
+```
+
+**Claude Desktop.** Add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "coffer": { "command": "/path/to/coffer/scripts/coffer-mcp-agent" }
+  }
+}
+```
+
+**Cursor.** [`.cursor/mcp.json`](.cursor/mcp.json) does the same. For the window manager's five free tools only, point any of these at `scripts/coffer-mcp` instead.
+
+List the windows first. Then name the apps and the screen. `coffer_build_screen` places them and returns each size. `coffer_restore_checkpoint` undoes that.
+
+Each `coffer://` command that carries `rid=<id>` gets a receipt in `~/.config/coffer/command-results/<id>.json`. `scripts/coffer-mcp` waits for it, so a tool reports failure when Coffer could not do the thing.
+
+## Command line
+
+`scripts/coffer` sends a command to the running app and waits for Coffer's receipt, so the exit status tells you whether it worked (0 done, 1 Coffer reported a failure, 2 bad usage, 3 no answer).
+
+```bash
+scripts/coffer apply "Main + stack"      # opens missing apps, then places them
+scripts/coffer apply tria --no-launch    # place only what is already open
+scripts/coffer snap rightHalf
+scripts/coffer undo
+scripts/coffer help
+```
+
+If several copies of Coffer are installed (for example in `/Applications` and in `build/`), set `COFFER_APP=/path/to/Coffer.app` to choose which one receives the command.
+
+## Debugging
+
+```bash
+log stream --predicate 'subsystem == "app.coffer.macos"' --level debug
+```
+
+## Contributing and security
+
+Pull requests go to `develop`: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Rexford Machu

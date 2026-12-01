@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "coffer": {
+      "command": "${workspaceFolder}/scripts/coffer-mcp-agent"
+    }
+  }
+}

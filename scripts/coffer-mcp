@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""
+coffer-mcp — Window-manager MCP server for Coffer.
+
+Licensed under MIT (see LICENSE). Five tools: inspect the desk, check a layout,
+save one, start a Focus mode, and undo. Tether, stage, AirPlay, titled window
+lists, and one-call placement live in scripts/coffer-mcp-agent.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+import uuid
+from pathlib import Path
+
+CONFIG_ROOT = Path(os.environ.get("COFFER_CONFIG_DIR", os.path.expanduser("~/.config/coffer")))
+
+KNOWN_MIN_WIDTHS = {
+    "dev.kdrag0n.macvirt": 600,
+    "com.apple.dt.xcode": 640,
+    "com.todesktop.230313mzl4w4u92": 500,
+    "com.apple.safari": 500,
+}
+
+INSTRUCTIONS = (
+    "Coffer window manager. Save a layout, undo the last placement, turn on Focus, or read a saved layout. "
+    "Live window titles and placing apps by name are on the agent server: list the windows, then place them."
+)
+
+TOOLS = [
+    {
+        "name": "coffer_restore_checkpoint",
+        "description": "Undo the last placement and clear screen shields.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "coffer_focus_session",
+        "description": "Turn on Focus: work, deep-work, dnd, personal, or evening.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "default": "work"},
+            },
+        },
+    },
+    {
+        "name": "coffer_snapshot_and_codify",
+        "description": "Save the windows on the current display as a named layout.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "coffer_inspect_desktop_topology",
+        "description": "List saved layouts, the apps they assign, and the display each layout targets.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "coffer_diagnose_layout_fit",
+        "description": "Check a saved layout for zones narrower than an app's minimum width.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layoutName": {"type": "string"},
+            },
+        },
+    },
+]
+
+
+def load_config_and_layouts():
+    config = {}
+    config_file = CONFIG_ROOT / "config.json"
+    if config_file.exists():
+        try:
+            config = json.loads(config_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    layouts = []
+    layouts_dir = CONFIG_ROOT / "layouts"
+    if layouts_dir.exists():
+        for path in sorted(layouts_dir.glob("*.json")):
+            try:
+                layouts.append(json.loads(path.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+    return config, layouts
+
+
+def coffer_query(params: dict) -> str:
+    # Percent-encode spaces. urlencode's default '+' is not a space to URLComponents,
+    # so a screen name never matched and Coffer stayed on the fallback Dell.
+    return urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+
+
+def read_command_token():
+    try:
+        token = (CONFIG_ROOT / "mcp.token").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return token if len(token) >= 32 else ""
+
+
+RECEIPT_TIMEOUT_SECONDS = 8.0
+
+
+def open_coffer_url(url: str):
+    """Fire and forget. Appends the local command token. Returns an error string when the token is missing."""
+    token = read_command_token()
+    if not token:
+        return "Coffer command token is missing. Open Coffer once so it can create ~/.config/coffer/mcp.token."
+    separator = "&" if "?" in url else "?"
+    authed = f"{url}{separator}token={urllib.parse.quote(token, safe='')}"
+    subprocess.run(["open", "-g", authed], check=False)
+    return None
+
+
+def send_command(url: str, timeout: float = RECEIPT_TIMEOUT_SECONDS):
+    """Send a coffer:// command and wait for Coffer's receipt.
+
+    Returns (ok, message). `open -g` returns as soon as the URL is handed over, so the receipt
+    file is the only proof the command ran. Coffer writes it to command-results/<rid>.json.
+    """
+    token = read_command_token()
+    if not token:
+        return False, "Coffer command token is missing. Open Coffer once so it can create ~/.config/coffer/mcp.token."
+    rid = uuid.uuid4().hex
+    separator = "&" if "?" in url else "?"
+    authed = f"{url}{separator}token={urllib.parse.quote(token, safe='')}&rid={rid}"
+    receipt = CONFIG_ROOT / "command-results" / f"{rid}.json"
+    opened = subprocess.run(["open", "-g", authed], check=False, capture_output=True, text=True)
+    if opened.returncode != 0:
+        detail = (opened.stderr or "").strip() or f"exit status {opened.returncode}"
+        return False, f"Could not hand the command to Coffer: {detail}"
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if receipt.exists():
+            try:
+                payload = json.loads(receipt.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                time.sleep(0.02)
+                continue
+            try:
+                receipt.unlink()
+            except OSError:
+                pass
+            return bool(payload.get("ok")), payload.get("message") or ""
+        time.sleep(0.05)
+    return False, (
+        f"Sent the command, but Coffer did not confirm it within {int(timeout)}s. "
+        "Check that Coffer is running and has Accessibility access."
+    )
+
+
+def _outcome(ok, message, success, failure):
+    """One tool result from a receipt: Coffer's own message when it gave one."""
+    text = message or (success if ok else failure)
+    return _text(text, error=not ok)
+
+
+def _text(text, error=False):
+    payload = {"content": [{"type": "text", "text": text}]}
+    if error:
+        payload["isError"] = True
+    return payload
+
+
+def handle_tool_call(name: str, args: dict) -> dict:
+    config, layouts = load_config_and_layouts()
+
+    if name == "coffer_inspect_desktop_topology":
+        prefs = config.get("preferences", {})
+        payload = {
+            "configDir": str(CONFIG_ROOT),
+            "activeSetupProfile": prefs.get("activeSetupProfile", "regular"),
+            "savedWorkspaces": [
+                {
+                    "id": l.get("id"),
+                    "name": l.get("name"),
+                    "zoneCount": len(l.get("zones", [])),
+                    "targetDisplay": l.get("targetDisplay", {}).get("localizedName"),
+                    "assignments": [
+                        {
+                            "zoneID": a.get("zoneID"),
+                            "bundleIdentifier": a.get("app", {}).get("bundleIdentifier"),
+                            "displayName": a.get("app", {}).get("displayName"),
+                            "windowTitleHint": a.get("windowTitleHint"),
+                            "launchTarget": a.get("launchTarget"),
+                        }
+                        for a in l.get("assignments", [])
+                    ],
+                }
+                for l in layouts
+            ],
+        }
+        return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}]}
+
+    if name == "coffer_diagnose_layout_fit":
+        target_name = (args.get("layoutName") or "").lower()
+        chosen = next(
+            (l for l in layouts if str(l.get("name", "")).lower() == target_name or str(l.get("id", "")).lower() == target_name),
+            layouts[0] if layouts else None,
+        )
+        if not chosen:
+            return {"content": [{"type": "text", "text": json.dumps({"issues": [], "note": "No saved layouts found."})}]}
+
+        pixel_w = chosen.get("targetDisplay", {}).get("pixelWidth", 1920)
+        scale = chosen.get("targetDisplay", {}).get("scaleFactor", 1.0) or 1.0
+        usable_w = max(1.0, float(pixel_w) / float(scale))
+        zones_by_id = {z.get("id"): z for z in chosen.get("zones", [])}
+        issues = []
+        for a in chosen.get("assignments", []):
+            z = zones_by_id.get(a.get("zoneID"))
+            if not z:
+                continue
+            bundle = str(a.get("app", {}).get("bundleIdentifier", "")).lower()
+            planned_px = round(float(z.get("rect", {}).get("width", 0.5)) * usable_w)
+            min_w = KNOWN_MIN_WIDTHS.get(bundle)
+            if min_w and min_w > planned_px:
+                issues.append(
+                    {
+                        "zoneID": z.get("id"),
+                        "zoneLabel": z.get("label"),
+                        "appName": a.get("app", {}).get("displayName"),
+                        "plannedWidthPx": planned_px,
+                        "actualClampedWidthPx": min_w,
+                        "recommendedNormalizedWidth": round((min_w / usable_w) + 0.005, 2),
+                    }
+                )
+        result = {
+            "layoutName": chosen.get("name"),
+            "targetScreenName": chosen.get("targetDisplay", {}).get("localizedName"),
+            "issues": issues,
+        }
+        return {"content": [{"type": "text", "text": json.dumps(result, indent=2)}]}
+
+    if name == "coffer_focus_session":
+        mode = args.get("mode", "work")
+        q = coffer_query({"mode": mode})
+        ok, message = send_command(f"coffer://focus?{q}")
+        return _outcome(ok, message, f"Activated Coffer Focus Mode '{mode}'.", f"Coffer could not activate Focus Mode '{mode}'.")
+
+    if name == "coffer_snapshot_and_codify":
+        snap_name = args.get("name", "Agent Snapshot")
+        q = coffer_query({"name": snap_name})
+        ok, message = send_command(f"coffer://mcp/snapshot?{q}")
+        return _outcome(
+            ok,
+            message,
+            f"Captured and codified '{snap_name}' into ~/.config/coffer/layouts/.",
+            f"Coffer did not save '{snap_name}'. It needs Accessibility access and at least one open window on the display.",
+        )
+
+    if name == "coffer_restore_checkpoint":
+        ok, message = send_command("coffer://mcp/restore")
+        return _outcome(ok, message, "Restored pre-task checkpoint and cleared shields.", "Coffer had nothing to restore.")
+
+    return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
+
+
+def main(tools=None, dispatch=None, server_name="coffer-mcp", instructions=None):
+    tools = TOOLS if tools is None else tools
+    dispatch = handle_tool_call if dispatch is None else dispatch
+    if instructions is None:
+        instructions = INSTRUCTIONS
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+
+        method = msg.get("method")
+        req_id = msg.get("id")
+
+        if method == "initialize":
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": server_name, "version": "1.0.0"},
+                    "instructions": instructions,
+                },
+            }
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+        elif method == "ping":
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {}}) + "\n")
+            sys.stdout.flush()
+        elif method == "tools/list":
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}) + "\n")
+            sys.stdout.flush()
+        elif method == "tools/call":
+            params = msg.get("params", {})
+            result = dispatch(params.get("name", ""), params.get("arguments", {}) or {})
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

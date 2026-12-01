@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "coffer": {
+      "type": "stdio",
+      "command": "./scripts/coffer-mcp-agent"
+    }
+  }
+}

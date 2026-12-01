@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coffer — Spatial workspaces for macOS</title>
+  <meta name="description" content="Named multi-app layouts on a gapless canvas. Apply reads the real Accessibility frame before it moves anything." />
+  <meta name="theme-color" id="theme-color" content="#2c2826" />
+  <link rel="stylesheet" href="https://fonts.bunny.net/css?family=geist:400,500,600" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('coffer-theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --background: #fff;
+      --foreground: #2c2826;
+      --muted: #fafaf9;
+      --muted-foreground: #756f6c;
+      --border: #eae8e6;
+      --primary: #413030;
+      --primary-foreground: #f3f2f1;
+      --secondary: #fafaf9;
+      --highlight: #faf7f5;
+      --positive: #16a249;
+      --radius: 0.5rem;
+      --frame-radius: 0.75rem;
+      --site-content-width: 48rem;
+      --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: light;
+    }
+
+    html.dark {
+      --background: #141110;
+      --foreground: #eae8e6;
+      --muted: #211e1c;
+      --muted-foreground: #a5a09c;
+      --border: #ffffff1a;
+      --primary: #f3f2f1;
+      --primary-foreground: #2c2826;
+      --secondary: #211e1c;
+      --highlight: #2a1e1d;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button, a, input { font-family: inherit; }
+    :focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+
+    code, .mono { font-family: var(--font-mono); font-size: 0.84em; }
+
+    .chrome {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--background);
+    }
+
+    .announce {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-height: 2.75rem;
+      padding: 0.4rem 1rem;
+      background: var(--foreground);
+      color: var(--background);
+      font-size: 0.875rem;
+      text-align: center;
+    }
+
+    header {
+      height: 3.5rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--background);
+    }
+
+    .bar {
+      max-width: 80rem;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    #studio, #notes, #pricing, #install, #early-access { scroll-margin-top: 6.75rem; }
+
+    header nav {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    header nav a,
+    header nav button {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 0.875rem;
+      color: var(--foreground);
+      opacity: 0.7;
+      cursor: pointer;
+    }
+
+    header nav a:hover,
+    header nav button:hover { opacity: 1; }
+
+    .hero {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      align-items: flex-end;
+      padding: 7.5rem 1.25rem 2rem;
+    }
+
+    .hero-photo {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+    }
+
+    .hero-photo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .hero-photo .only-dark { display: none; }
+    html.dark .hero-photo .only-light { display: none; }
+    html.dark .hero-photo .only-dark { display: block; }
+
+    .hero-copy { max-width: 36rem; }
+
+    .wordmark {
+      margin: 0 0 0.75rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: min(2.25rem, max(1.875rem, calc(7.4vw - 2.5px)));
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+
+    .lede {
+      margin: 1rem 0 0;
+      max-width: 36rem;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+
+    .hero-actions { margin: 1.25rem 0 0; }
+
+    @media (min-width: 640px) {
+      .lede { font-size: 1rem; }
+    }
+
+    .product {
+      max-width: 1920px;
+      margin: 0 auto;
+      padding: 0 1rem 4.5rem;
+    }
+
+    .studio-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .pills, .quiet, .btn {
+      border-radius: var(--radius);
+      font-size: 0.8125rem;
+      line-height: 1;
+    }
+
+    .pills {
+      display: inline-flex;
+      padding: 2px;
+      border: 1px solid var(--border);
+      background: var(--secondary);
+      gap: 2px;
+    }
+
+    .pills button, .quiet {
+      border: 0;
+      background: transparent;
+      color: var(--foreground);
+      padding: 0.45rem 0.7rem;
+      border-radius: calc(var(--radius) - 2px);
+      cursor: pointer;
+    }
+
+    .pills button.active, .quiet.on {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+
+    .quiet {
+      border: 1px solid var(--border);
+      background: var(--secondary);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      height: 2.25rem;
+      padding: 0 0.9rem;
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border: 0;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .app-frame {
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      overflow: hidden;
+      background: var(--background);
+    }
+
+    .app-header, .topology-bar, .dotfile-tabbar, .dotfile-foot, .display-menubar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.7rem 0.9rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8125rem;
+    }
+
+    .app-header b { font-weight: 600; letter-spacing: -0.01em; }
+    .status { color: var(--positive); font-family: var(--font-mono); font-size: 0.75rem; }
+    .topology-bar { background: var(--muted); overflow-x: auto; justify-content: flex-start; }
+    .topology-tag {
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted-foreground);
+      white-space: nowrap;
+    }
+
+    .screen-chip {
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+      padding: 0.35rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--background);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .screen-chip small { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 0.6875rem; }
+    .screen-chip.active { background: var(--highlight); border-color: var(--foreground); }
+    .screen-chip b { font-size: 0.75rem; font-weight: 600; }
+
+    .workbench {
+      display: grid;
+      grid-template-columns: 1.4fr 0.9fr;
+      min-height: 420px;
+    }
+
+    @media (max-width: 900px) {
+      .workbench { grid-template-columns: 1fr; }
+    }
+
+    .canvas-column {
+      padding: 0.9rem;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .display-usable {
+      position: relative;
+      flex: 1;
+      min-height: 280px;
+      background: var(--highlight);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .zone-node {
+      position: absolute;
+      padding: 5px;
+      transition: left 0.08s linear, top 0.08s linear, width 0.08s linear, height 0.08s linear;
+    }
+
+    .zone-card {
+      height: 100%;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--background);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+      text-align: center;
+      padding: 0.5rem;
+    }
+
+    .zone-name { font-size: 0.75rem; font-weight: 600; }
+    .zone-pill {
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+
+    .zone-readout { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--muted-foreground); }
+
+    .zone-card.clamped { background: var(--highlight); border-color: var(--foreground); }
+
+    .zone-card.blocked {
+      background: #2c2826;
+      border-color: #2c2826;
+      color: #f3f2f1;
+    }
+
+    .zone-card.blocked .zone-pill {
+      background: transparent;
+      color: #f3f2f1;
+      border: 1px solid rgba(243, 242, 241, 0.35);
+    }
+
+    .zone-card.blocked .zone-readout { color: #a5a09c; }
+
+    .divider-handle-v {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 14px;
+      margin-left: -7px;
+      cursor: col-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+    }
+
+    .divider-handle-v::after {
+      content: "";
+      width: 4px;
+      height: 32px;
+      border-radius: 99px;
+      background: var(--primary);
+    }
+
+    .canvas-footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      color: var(--muted-foreground);
+      font-size: 0.75rem;
+    }
+
+    .dotfile-column {
+      background: var(--muted);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dotfile-tabbar, .dotfile-foot { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted-foreground); }
+    .dotfile-status { color: var(--positive); }
+    .dotfile-body {
+      margin: 0;
+      padding: 0.9rem 1rem;
+      flex: 1;
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1.55;
+      color: var(--foreground);
+    }
+
+    .dotfile-foot { border-bottom: 0; border-top: 1px solid var(--border); }
+
+    .feature {
+      max-width: var(--site-content-width);
+      margin: 0 auto;
+      padding: 3rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    @media (min-width: 640px) {
+      .feature { padding: 4rem 1rem; }
+    }
+
+    .feature h2 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+
+    @media (min-width: 640px) {
+      .feature h2 { font-size: 1.5rem; }
+    }
+
+    .feature p {
+      margin: -0.75rem 0 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+
+    @media (min-width: 640px) {
+      .feature p { font-size: 1rem; }
+    }
+
+    .frame {
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      background: var(--background);
+      padding: 1.25rem 1.4rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.7rem;
+    }
+
+    .frame-label {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted-foreground);
+    }
+
+    .bars { display: flex; gap: 4px; min-height: 2rem; }
+    .bars span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 0.35rem;
+      background: var(--muted);
+      color: var(--foreground);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .bars span.shift { background: var(--primary); color: var(--primary-foreground); }
+
+    .displays {
+      flex-direction: row;
+      align-items: stretch;
+      gap: 0.75rem;
+    }
+
+    .monitor {
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--muted);
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 0.25rem;
+    }
+
+    .monitor.on { background: var(--highlight); border-color: var(--foreground); }
+    .monitor b { font-weight: 600; letter-spacing: -0.01em; }
+    .monitor small { color: var(--muted-foreground); }
+
+    .shield-row { flex-direction: row; align-items: stretch; gap: 0.5rem; }
+    .shield-row div {
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--muted);
+      display: flex;
+      align-items: flex-end;
+      padding: 0.8rem;
+      font-size: 0.875rem;
+    }
+    .shield-row .off {
+      background: #2c2826;
+      color: #f3f2f1;
+      border-color: #2c2826;
+    }
+
+    .json-frame { justify-content: flex-start; }
+    .json-frame pre {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      line-height: 1.55;
+      overflow: auto;
+    }
+
+    .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.65rem; }
+    .steps li { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.45; }
+    .steps em { font-style: normal; color: var(--muted-foreground); }
+
+    .notes {
+      max-width: var(--site-content-width);
+      margin: 0 auto;
+      padding: 1rem 1rem 3rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .notes h2 {
+      margin: 2rem 0 1.25rem;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.25rem;
+    }
+
+    @media (max-width: 800px) {
+      .notes-grid { grid-template-columns: 1fr; }
+    }
+
+    .note small {
+      display: block;
+      margin-bottom: 0.35rem;
+      color: var(--muted-foreground);
+      font-size: 0.75rem;
+    }
+
+    .note h3 {
+      margin: 0 0 0.4rem;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .note p {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+
+    .notes .more {
+      margin: 1.25rem 0 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+    }
+
+    .price-list { display: flex; flex-direction: column; }
+    .price-row {
+      display: grid;
+      grid-template-columns: 4.5rem 1fr;
+      gap: 1rem;
+      align-items: baseline;
+      padding: 0.9rem 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .price-row b { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .price-row span { color: var(--muted-foreground); font-size: 0.875rem; }
+    .price-row .plan { display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; }
+    .price-row .plan strong { font-size: 0.875rem; font-weight: 600; color: var(--foreground); }
+    .price-row .plan .btn { margin-top: 0.55rem; }
+
+    .install pre {
+      margin: 0;
+      padding: 1rem 1.1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      background: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+
+    footer {
+      background: var(--muted);
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+      padding: 4rem 1.25rem 3rem;
+    }
+
+    footer .bar { max-width: 80rem; height: auto; padding: 0; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    footer a { color: var(--foreground); }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .zone-node { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="chrome">
+    <a class="announce" href="#install">macOS 14 and later. Layouts stay on this Mac <span aria-hidden="true">→</span></a>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#top">Coffer</a>
+        <nav>
+          <a href="#studio">Studio</a>
+          <a href="#notes">Notes</a>
+          <a href="#pricing">Free</a>
+          <a href="#install">Install</a>
+          <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
+        </nav>
+      </div>
+    </header>
+  </div>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-photo" aria-hidden="true">
+        <img class="only-light" src="media/hero-light.webp" alt="" />
+        <img class="only-dark" src="media/hero-dark.webp" alt="" />
+      </div>
+      <div class="hero-copy">
+        <p class="wordmark">Coffer</p>
+        <h1>Stop throwing windows.<br />Own the workspace.</h1>
+        <p class="lede">Named multi-app layouts on a gapless canvas. The file is JSON, and apply reads the real Accessibility frame before it moves anything.</p>
+        <p class="hero-actions"><a class="btn" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a></p>
+      </div>
+    </section>
+
+    <section class="product" id="studio" aria-label="Layout editor for the tria workspace">
+      <div class="studio-bar">
+        <div class="pills" role="group" aria-label="Setup profile">
+          <button id="prof-regular" class="active" type="button" onclick="setProfile('regular')">Regular</button>
+          <button id="prof-work" type="button" onclick="setProfile('work')">Work</button>
+        </div>
+        <button id="btn-clamp" class="quiet" type="button" onclick="toggleClamp()">600px min-width</button>
+        <button id="btn-shield" class="quiet" type="button" onclick="toggleShield()">Shield right zone</button>
+        <button id="btn-airplay" class="quiet" type="button" onclick="selectScreen(3)">AirPlay TV</button>
+      </div>
+
+      <div class="app-frame">
+        <div class="app-header">
+          <div><b>Layout editor</b> <span class="mono" style="color: var(--muted-foreground);">tria</span></div>
+          <div class="status" id="coverage">Gapless · 100%</div>
+        </div>
+        <div class="topology-bar">
+          <span class="topology-tag">Screens</span>
+          <div id="scr-0" class="screen-chip active" onclick="selectScreen(0)">
+            <b>DELL P2419H (2)</b>
+            <small>1920×1080 · X −3840</small>
+          </div>
+          <div id="scr-1" class="screen-chip" onclick="selectScreen(1)">
+            <b>DELL P2419H (1)</b>
+            <small>1920×1080 · X −1920</small>
+          </div>
+          <div id="scr-2" class="screen-chip" onclick="selectScreen(2)">
+            <b>Built-in Retina</b>
+            <small>3024×1964 · X 0</small>
+          </div>
+          <div id="scr-3" class="screen-chip" onclick="selectScreen(3)">
+            <b>Living Room Apple TV</b>
+            <small>AirPlay · adaptive</small>
+          </div>
+        </div>
+        <div class="workbench">
+          <div class="canvas-column">
+            <div class="display-menubar">
+              <span id="menubar-screen-label">DELL P2419H (2) · Regular</span>
+              <span id="menubar-coords" class="mono">1920×1050 usable</span>
+            </div>
+            <div id="usable-stage" class="display-usable">
+              <div id="node-left" class="zone-node">
+                <div id="card-left" class="zone-card">
+                  <span class="zone-name">Left</span>
+                  <span class="zone-pill">OrbStack</span>
+                  <span id="readout-left" class="zone-readout">25% · 480px</span>
+                </div>
+              </div>
+              <div id="node-mid-top" class="zone-node">
+                <div class="zone-card">
+                  <span class="zone-name">Zone 3</span>
+                  <span class="zone-pill">Obsidian</span>
+                  <span id="readout-mid-top" class="zone-readout">40% · 768px</span>
+                </div>
+              </div>
+              <div id="node-mid-bot" class="zone-node">
+                <div class="zone-card">
+                  <span class="zone-name">Zone 4</span>
+                  <span class="zone-pill">Finder</span>
+                  <span id="readout-mid-bot" class="zone-readout">40% · 768px</span>
+                </div>
+              </div>
+              <div id="node-right" class="zone-node">
+                <div id="card-right" class="zone-card">
+                  <span class="zone-name">Right</span>
+                  <span id="pill-right" class="zone-pill">Safari</span>
+                  <span id="readout-right" class="zone-readout">35% · 672px</span>
+                </div>
+              </div>
+              <div id="drag-divider-1" class="divider-handle-v" title="Drag to resize the left zone"></div>
+            </div>
+            <div class="canvas-footer">
+              <span id="stage-status">Drag the divider.</span>
+              <span class="mono">⌘↩ apply · ⌘Z undo</span>
+            </div>
+          </div>
+          <div class="dotfile-column">
+            <div class="dotfile-tabbar">
+              <span>layouts/tria.json</span>
+              <span class="dotfile-status">write + backup</span>
+            </div>
+            <pre id="live-json" class="dotfile-body"></pre>
+            <div class="dotfile-foot">
+              <span>Sorted keys · schema v1</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>A clamped window pushes its neighbor aside.</h2>
+      <p>OrbStack will not shrink below 600px. The planned zone was 480. The next zones shift, so nothing overlaps.</p>
+      <div class="frame" aria-hidden="true">
+        <p class="frame-label">Planned · 1920px</p>
+        <div class="bars">
+          <span style="flex-basis: 25%">480</span>
+          <span style="flex-basis: 40%">768</span>
+          <span style="flex-basis: 35%">672</span>
+        </div>
+        <p class="frame-label">After the 600px clamp</p>
+        <div class="bars">
+          <span class="shift" style="flex-basis: 31.25%">600</span>
+          <span style="flex-basis: 33.75%">648</span>
+          <span style="flex-basis: 35%">672</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>One layout, two desks.</h2>
+      <p>Regular follows the MacBook. Work follows the Dell, matched by display UUID after macOS renames the panel.</p>
+      <div class="frame displays">
+        <div class="monitor">
+          <b>Regular</b>
+          <small>MacBook · on the road</small>
+        </div>
+        <div class="monitor on">
+          <b>Work</b>
+          <small>DELL P2419H · hardware UUID</small>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>A shield is not a quit.</h2>
+      <p>The right zone can go dark for a screen share. Esc clears it. The app behind the shield stays open.</p>
+      <div class="frame shield-row" aria-hidden="true">
+        <div>OrbStack</div>
+        <div>Obsidian</div>
+        <div class="off">Shield · Esc</div>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>The workspace is a JSON file.</h2>
+      <p>Sorted keys, a last-known-good backup, and no account. Hand-edits that fail to parse fall back instead of wiping the layout.</p>
+      <div class="frame json-frame">
+        <pre>{
+  "name": "tria",
+  "schemaVersion": 1,
+  "zones": [
+    { "id": "zone-left", "app": "OrbStack", "rect": { "x": 0, "width": 0.25 } },
+    { "id": "zone-right", "app": "Safari", "rect": { "x": 0.65, "width": 0.35 } }
+  ]
+}</pre>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>An agent starts with the windows.</h2>
+      <p>The local server lists what is open, then places the apps you name. One call takes app names and a screen, and it returns each size. Undo puts the previous frames back. Tether and the TV are there when the desk needs them. The source of both servers stays in the repo to read.</p>
+      <div class="frame">
+        <ol class="steps">
+          <li>1. List the windows <em>— app, title, and screen</em></li>
+          <li>2. Place the apps <em>— Grok Bot and Mail on desktop 3</em></li>
+          <li>3. Undo <em>— put the windows back</em></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="feature">
+      <h2>Ask what is on a desktop.</h2>
+      <p>Other window managers can throw a window. They cannot tell an agent the app and the title on desktop 3. Coffer reads those titles itself, because that permission does not transfer to a shell. The title read is in the app. The source stays in the repo.</p>
+      <div class="frame">
+        <ol class="steps">
+          <li>Desktop 3 · Built-in <em>Cursor — Cursor Agents</em></li>
+          <li>Desktop 3 · Built-in <em>Mail — Inbox</em></li>
+          <li>Desktop 3 · Built-in <em>Slack — channel</em></li>
+          <li>Place Grok Bot and Mail <em>— one call, left 55%</em></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="notes" id="notes">
+      <h2>Field notes from the window server.</h2>
+      <div class="notes-grid">
+        <article class="note">
+          <small>Finding 1</small>
+          <h3>Minimum-width cascade across abutting zones.</h3>
+          <p>Read the frame back after the move. Shift the neighbor by the overflow.</p>
+        </article>
+        <article class="note">
+          <small>Finding 5</small>
+          <h3>Dock unminimize lands after the animation.</h3>
+          <p>A resize during the Genie effect is dropped. Settle passes finish the placement.</p>
+        </article>
+        <article class="note">
+          <small>Finding 18</small>
+          <h3>AirPlay UUIDs change between Wi-Fi sessions.</h3>
+          <p>Match the wireless display, then wait 180ms for the stream size to settle.</p>
+        </article>
+        <article class="note">
+          <small>Finding 24</small>
+          <h3>Window titles stay inside the trusted app.</h3>
+          <p>A shell gets AXError -25211. Coffer reads the title and hands the agent the list.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="feature" id="pricing">
+      <h2 id="early-access">Free for now.</h2>
+      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file.</p>
+      <div class="price-list">
+        <div class="price-row">
+          <b>$0</b>
+          <span>Canvas, apply, undo, the titled window list, placement, tether, and AirPlay.</span>
+        </div>
+      </div>
+      <a class="btn" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a>
+    </section>
+
+    <section class="feature install" id="install">
+      <h2>Install the signed app.</h2>
+      <p>Coffer 0.1.0 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
+      <a class="btn" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a>
+      <p>The window manager and the agent desk both run from that app. No license file. The same app builds from the repo.</p>
+      <pre>xcodegen generate
+xcodebuild -scheme Coffer -destination 'platform=macOS' test
+open build/DerivedData/Build/Products/Debug/Coffer.app
+
+xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS' build</pre>
+    </section>
+  </main>
+
+  <footer>
+    <div class="bar">
+      <span>Coffer · macOS 14+</span>
+      <span>No telemetry · on-demand Accessibility</span>
+    </div>
+  </footer>
+
+  <script>
+    (function initTheme() {
+      const btn = document.getElementById('theme-toggle');
+      const sync = () => {
+        const dark = document.documentElement.classList.contains('dark');
+        btn.textContent = dark ? 'Light' : 'Dark';
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+        const meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      };
+      sync();
+      btn.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        const dark = document.documentElement.classList.contains('dark');
+        try { localStorage.setItem('coffer-theme', dark ? 'dark' : 'light'); } catch (e) {}
+        sync();
+      });
+    })();
+
+    const studio = {
+      profile: 'regular',
+      screenIdx: 0,
+      leftSplit: 0.25,
+      rightSplit: 0.65,
+      clampSim: false,
+      shieldRight: false,
+      screens: [
+        { name: 'DELL P2419H (2)', uuid: 'CF29AB61-B24E-4325-B4B7-EBE55C08322C', w: 1920, h: 1080, usableH: 1050, x: -3840 },
+        { name: 'DELL P2419H (1)', uuid: '487FAE61-4026-4900-86E1-46132EB0E29A', w: 1920, h: 1080, usableH: 1050, x: -1920 },
+        { name: 'Built-in Retina Display', uuid: '37D8832A-2D66-02CA-B9F7-8F30A301B230', w: 3024, h: 1964, usableH: 1900, x: 0 },
+        { name: 'Living Room Apple TV (AirPlay)', uuid: 'airplay-session-2', isAirPlayOrWireless: true, w: 1280, h: 720, usableH: 720, x: 1512 }
+      ]
+    };
+
+    function setProfile(p) {
+      studio.profile = p;
+      document.getElementById('prof-regular').classList.toggle('active', p === 'regular');
+      document.getElementById('prof-work').classList.toggle('active', p === 'work');
+      selectScreen(p === 'regular' ? 0 : 2);
+    }
+
+    function selectScreen(idx) {
+      studio.screenIdx = idx;
+      [0, 1, 2, 3].forEach(i => {
+        const el = document.getElementById('scr-' + i);
+        if (el) el.classList.toggle('active', i === idx);
+      });
+      const airBtn = document.getElementById('btn-airplay');
+      if (airBtn) airBtn.classList.toggle('on', idx === 3);
+      renderStudio();
+    }
+
+    function toggleClamp() {
+      studio.clampSim = !studio.clampSim;
+      document.getElementById('btn-clamp').classList.toggle('on', studio.clampSim);
+      renderStudio();
+    }
+
+    function toggleShield() {
+      studio.shieldRight = !studio.shieldRight;
+      document.getElementById('btn-shield').classList.toggle('on', studio.shieldRight);
+      renderStudio();
+    }
+
+    function renderStudio() {
+      const s = studio.screens[studio.screenIdx];
+      const profName = studio.profile === 'regular' ? 'Regular' : 'Work';
+      document.getElementById('menubar-screen-label').textContent = `${s.name} · ${profName}`;
+      document.getElementById('menubar-coords').textContent = `${s.w}×${s.usableH} usable (origin X: ${s.x})`;
+
+      const minLeft = studio.clampSim ? Math.max(studio.leftSplit, 600 / s.w) : studio.leftSplit;
+      const effectiveLeft = Math.min(0.48, minLeft);
+      const midWidth = Math.max(0.18, studio.rightSplit - effectiveLeft);
+      const rightWidth = 1.0 - studio.rightSplit;
+
+      const setRect = (id, l, t, w, h) => {
+        const el = document.getElementById(id);
+        el.style.left = (l * 100) + '%';
+        el.style.top = (t * 100) + '%';
+        el.style.width = (w * 100) + '%';
+        el.style.height = (h * 100) + '%';
+      };
+
+      setRect('node-left', 0, 0, effectiveLeft, 1.0);
+      setRect('node-mid-top', effectiveLeft, 0, midWidth, 0.5);
+      setRect('node-mid-bot', effectiveLeft, 0.5, midWidth, 0.5);
+      setRect('node-right', studio.rightSplit, 0, rightWidth, 1.0);
+      document.getElementById('drag-divider-1').style.left = (effectiveLeft * 100) + '%';
+
+      const pxLeft = Math.round(effectiveLeft * s.w);
+      const pxMid = Math.round(midWidth * s.w);
+      const pxRight = Math.round(rightWidth * s.w);
+
+      document.getElementById('card-left').classList.toggle('clamped', studio.clampSim);
+      document.getElementById('readout-left').textContent = studio.clampSim
+        ? `Clamped ${pxLeft}px`
+        : `${Math.round(effectiveLeft * 100)}% · ${pxLeft}px`;
+      document.getElementById('readout-mid-top').textContent = studio.clampSim
+        ? `Reflowed · ${pxMid}px`
+        : `${Math.round(midWidth * 100)}% · ${pxMid}px`;
+      document.getElementById('readout-mid-bot').textContent = studio.clampSim
+        ? `Reflowed · ${pxMid}px`
+        : `${Math.round(midWidth * 100)}% · ${pxMid}px`;
+      document.getElementById('card-right').classList.toggle('blocked', studio.shieldRight);
+      document.getElementById('pill-right').textContent = studio.shieldRight ? 'Shield' : 'Safari';
+      document.getElementById('readout-right').textContent = `${Math.round(rightWidth * 100)}% · ${pxRight}px`;
+
+      document.getElementById('stage-status').textContent = studio.clampSim
+        ? `OrbStack held ${pxLeft}px. Neighbors shifted to ${pxMid}px. ${pxLeft} + ${pxMid} + ${pxRight} = ${s.w}.`
+        : s.isAirPlayOrWireless
+          ? `AirPlay stream ${s.w}×${s.h}. Zones stay in 0–1 and settle after 180ms.`
+          : `Gapless. ${pxLeft} + ${pxMid} + ${pxRight} = ${s.w}.`;
+
+      const jsonObj = {
+        name: "tria",
+        schemaVersion: 1,
+        setupDisplays: {
+          regularDisplay: { localizedName: studio.screens[0].name, displayUUID: studio.screens[0].uuid },
+          workDisplay: { localizedName: studio.screens[2].name, displayUUID: studio.screens[2].uuid }
+        },
+        zones: [
+          { id: "zone-left", app: "OrbStack", rect: { x: 0, y: 0, width: Number(studio.leftSplit.toFixed(2)), height: 1.0 } },
+          { id: "zone-3", app: "Obsidian", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
+          { id: "zone-4", app: "Finder", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0.5, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
+          { id: "zone-right", app: "Safari", isScreenBlocked: studio.shieldRight, rect: { x: Number(studio.rightSplit.toFixed(2)), y: 0, width: Number((1 - studio.rightSplit).toFixed(2)), height: 1.0 } }
+        ]
+      };
+      document.getElementById('live-json').textContent = JSON.stringify(jsonObj, null, 2);
+    }
+
+    (function initDividerDrag() {
+      const handle = document.getElementById('drag-divider-1');
+      const stage = document.getElementById('usable-stage');
+      let dragging = false;
+
+      handle.addEventListener('mousedown', (e) => {
+        dragging = true;
+        studio.clampSim = false;
+        document.getElementById('btn-clamp').classList.remove('on');
+        e.preventDefault();
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const rect = stage.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+        studio.leftSplit = Math.min(0.48, Math.max(0.15, Math.round(relX * 100) / 100));
+        renderStudio();
+      });
+
+      window.addEventListener('mouseup', () => { dragging = false; });
+    })();
+
+    renderStudio();
+  </script>
+</body>
+</html>

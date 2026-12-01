@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""
+coffer — command line companion for Coffer for macOS.
+
+Sends a coffer:// command to the running app and waits for its receipt, so the exit status says
+whether Coffer did the thing. Run `coffer help` for the commands.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+import uuid
+from pathlib import Path
+
+CONFIG_ROOT = Path(os.environ.get("COFFER_CONFIG_DIR", os.path.expanduser("~/.config/coffer")))
+
+PLACEMENTS = [
+    "leftHalf", "rightHalf", "centered", "topHalf", "bottomHalf",
+    "topLeft", "topRight", "bottomLeft", "bottomRight",
+]
+PROFILES = ["regular", "work"]
+FOCUS_MODES = ["none", "work", "deep-work", "dnd", "personal", "evening"]
+
+# apply and span may open closed apps and wait for their windows first.
+SLOW_COMMANDS = {"apply", "span", "rotate", "focus"}
+FAST_TIMEOUT = 10.0
+SLOW_TIMEOUT = 40.0
+
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_APP = 0, 1, 2, 3
+
+HELP = """Coffer CLI
+
+Commands:
+  coffer apply [name] [regular|work] [--no-launch]
+                                   Apply a saved workspace, or the current one with no name.
+                                   Opens any app that is not running unless --no-launch is given.
+  coffer span [regular|work] [--no-launch]
+                                   Arrange every connected display at once, opening missing apps
+  coffer rotate                    Rotate apps clockwise across zones and apply
+  coffer snap <placement>          Snap the focused window: {placements}
+  coffer shield [on|off|toggle]    Turn the screen shield on or off
+  coffer focus [mode]              Start a focus mode: {modes}
+  coffer undo                      Restore window positions from the last apply
+  coffer help                      Show this text
+
+Options:
+  --no-wait                        Send the command and return without waiting for Coffer's receipt
+
+Environment:
+  COFFER_APP                       Path of the Coffer.app to send commands to, when several copies exist
+
+Exit status: 0 done, 1 Coffer reported a failure, 2 bad usage, 3 Coffer did not answer.
+""".format(placements=", ".join(PLACEMENTS), modes=", ".join(FOCUS_MODES))
+
+
+class UsageError(Exception):
+    pass
+
+
+def read_token():
+    try:
+        token = (CONFIG_ROOT / "mcp.token").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return token if len(token) >= 32 else ""
+
+
+def build_url(argv):
+    """Turn CLI arguments into (coffer:// URL, command name). Raises UsageError."""
+    if not argv:
+        raise UsageError("Missing command.")
+    command, args = argv[0], argv[1:]
+    query = []
+
+    def finish():
+        url = f"coffer://{command}"
+        if query:
+            url += "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
+        return url, command
+
+    if command == "apply":
+        name = None
+        profile = None
+        launch = None
+        for arg in args:
+            if arg in ("--launch", "-l"):
+                launch = "true"
+            elif arg == "--no-launch":
+                launch = "false"
+            elif arg.startswith("-"):
+                raise UsageError(f"Unknown option {arg}.")
+            elif arg in PROFILES and profile is None:
+                profile = arg
+            elif name is None:
+                name = arg
+            else:
+                raise UsageError(f"Unexpected argument '{arg}'. Quote layout names that contain spaces.")
+        if name:
+            query.append(("name", name))
+        if profile:
+            query.append(("profile", profile))
+        if launch:
+            query.append(("launch", launch))
+        return finish()
+
+    if command == "span":
+        positional = [a for a in args if a != "--no-launch"]
+        if len(positional) > 1 or (positional and positional[0] not in PROFILES):
+            raise UsageError("span takes an optional profile (regular or work) and --no-launch.")
+        if positional:
+            query.append(("profile", positional[0]))
+        if "--no-launch" in args:
+            query.append(("launch", "false"))
+        return finish()
+
+    if command in ("rotate", "undo"):
+        if args:
+            raise UsageError(f"{command} takes no arguments.")
+        return finish()
+
+    if command == "snap":
+        placement = args[0] if args else "leftHalf"
+        if len(args) > 1 or placement not in PLACEMENTS:
+            raise UsageError("Unknown placement. Use one of: " + ", ".join(PLACEMENTS) + ".")
+        query.append(("placement", placement))
+        return finish()
+
+    if command == "shield":
+        mode = args[0] if args else "toggle"
+        if len(args) > 1 or mode not in ("on", "off", "toggle", "true", "false", "1", "0"):
+            raise UsageError("shield takes on, off, or toggle.")
+        if mode in ("on", "true", "1"):
+            query.append(("active", "true"))
+        elif mode in ("off", "false", "0"):
+            query.append(("active", "false"))
+        return finish()
+
+    if command == "focus":
+        mode = args[0] if args else "work"
+        if len(args) > 1 or mode not in FOCUS_MODES:
+            raise UsageError("Unknown focus mode. Use one of: " + ", ".join(FOCUS_MODES) + ".")
+        query.append(("mode", mode))
+        return finish()
+
+    raise UsageError(f"Unknown command '{command}'.")
+
+
+def send(url, command, wait=True):
+    """Hand the URL to Coffer. Returns (exit status, message)."""
+    token = read_token()
+    if not token:
+        return EXIT_NO_APP, (
+            "Coffer command token is missing. Open Coffer once so it can create "
+            f"{CONFIG_ROOT / 'mcp.token'}."
+        )
+    rid = uuid.uuid4().hex
+    separator = "&" if "?" in url else "?"
+    authed = f"{url}{separator}token={urllib.parse.quote(token, safe='')}&rid={rid}"
+    # Several builds can be registered for coffer:// (Applications, DerivedData). COFFER_APP picks one.
+    target = os.environ.get("COFFER_APP", "").strip()
+    open_cmd = ["open", "-g"] + (["-a", target] if target else []) + [authed]
+    opened = subprocess.run(open_cmd, check=False, capture_output=True, text=True)
+    if opened.returncode != 0:
+        detail = (opened.stderr or "").strip() or f"exit status {opened.returncode}"
+        return EXIT_NO_APP, f"Could not hand the command to Coffer: {detail}"
+    if not wait:
+        return EXIT_OK, ""
+
+    receipt = CONFIG_ROOT / "command-results" / f"{rid}.json"
+    timeout = SLOW_TIMEOUT if command in SLOW_COMMANDS else FAST_TIMEOUT
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if receipt.exists():
+            try:
+                payload = json.loads(receipt.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                time.sleep(0.02)
+                continue
+            try:
+                receipt.unlink()
+            except OSError:
+                pass
+            message = payload.get("message") or ""
+            return (EXIT_OK if payload.get("ok") else EXIT_FAILED), message
+        time.sleep(0.05)
+    return EXIT_NO_APP, (
+        f"Sent the command, but Coffer did not confirm it within {int(timeout)}s. "
+        "Check that Coffer is running and has Accessibility access."
+    )
+
+
+def main(argv):
+    wait = True
+    if "--no-wait" in argv:
+        wait = False
+        argv = [a for a in argv if a != "--no-wait"]
+    if not argv or argv[0] in ("help", "-h", "--help"):
+        sys.stdout.write(HELP)
+        return EXIT_OK
+    try:
+        url, command = build_url(argv)
+    except UsageError as error:
+        sys.stderr.write(f"coffer: {error}\n\n{HELP}")
+        return EXIT_USAGE
+    status, message = send(url, command, wait=wait)
+    if message:
+        (sys.stdout if status == EXIT_OK else sys.stderr).write(message + "\n")
+    elif status == EXIT_FAILED:
+        sys.stderr.write("Coffer could not do that.\n")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
