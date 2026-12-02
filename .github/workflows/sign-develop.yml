@@ -74,9 +74,26 @@ jobs:
             dist/Coffer.dmg.sha256
           retention-days: 30
 
-      # The site's Download buttons and packaging/coffer.cask.rb point at
-      # releases/download/v<MARKETING_VERSION>/Coffer.dmg. Bump MARKETING_VERSION in project.yml
-      # to cut a new release; pushes that keep the version replace the files on the existing one.
+      # Primary download is the public R2 object. GitHub Releases stay as a mirror.
+      - name: Upload the disk image to R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.COFFER_R2_BUCKET }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ]; then
+            echo "R2 is not configured; skipping bucket upload."
+            exit 0
+          fi
+          npx --yes wrangler@4.14.0 r2 object put "$R2_BUCKET/Coffer.dmg" \
+            --file dist/Coffer.dmg \
+            --content-type application/x-apple-diskimage \
+            --remote
+          npx --yes wrangler@4.14.0 r2 object put "$R2_BUCKET/Coffer.dmg.sha256" \
+            --file dist/Coffer.dmg.sha256 \
+            --content-type text/plain \
+            --remote
+
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,5 +105,5 @@ jobs:
           else
             gh release create "$tag" dist/Coffer.dmg dist/Coffer.dmg.sha256 \
               --target "$GITHUB_SHA" --title "Coffer $version" \
-              --notes "Notarized disk image built from \`$GITHUB_SHA\`. Verify with the attached .sha256 file."
+              --notes "Notarized disk image built from \`$GITHUB_SHA\`. Primary download: R2 \`Coffer.dmg\`."
           fi
