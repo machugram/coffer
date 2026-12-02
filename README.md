@@ -9,6 +9,8 @@ Named, gapless workspaces for macOS. You draw zones on a canvas, assign apps, an
 
 [![Layout editor for the tria workspace](site/media/canvas.png)](https://coffer.magio.ie)
 
+![Coffer layout editor in use](site/media/coffer-in-use.gif)
+
 [coffer.magio.ie](https://coffer.magio.ie) · Default branch: [`develop`](https://github.com/machugram/coffer/tree/develop)
 
 ## Why it is interesting to read
