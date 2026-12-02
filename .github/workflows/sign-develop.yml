@@ -1,9 +1,11 @@
 name: Sign develop
 
+# Releases are cut on a Mac with an Xcode Apple ID that has Cloud Managed
+# Developer ID (API-key cloud export cannot mint Developer ID). Run this
+# manually from a self-hosted macOS runner that already has that session, or
+# after importing a Developer ID .p12 into the job keychain.
 on:
-  push:
-    branches:
-      - develop
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,14 +15,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # A cheap Linux job reads the secrets, so macOS runners are only used when signing can happen.
   gate:
     if: github.repository == 'machugram/coffer'
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.gate.outputs.ready }}
     steps:
-      # The secrets context is not available in a job-level if, so check here and skip the rest.
       - name: Check signing secrets
         id: gate
         env:
@@ -50,7 +50,7 @@ jobs:
       - name: Sign and notarize
         env:
           COFFER_SKIP_SITE_COPY: "1"
-          DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
+          DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM || 'GQQ72H5W85' }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
