@@ -302,6 +302,22 @@ struct QuickActionsPopover: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("d", modifiers: [.option, .command])
+
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 26, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("q", modifiers: .command)
+            .help("Quit Coffer")
+            .accessibilityLabel("Quit Coffer")
         }
     }
 
