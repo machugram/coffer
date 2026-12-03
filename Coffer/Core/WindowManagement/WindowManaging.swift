@@ -747,9 +747,19 @@ final class AccessibilityWindowAdapter: WindowManaging {
         if var actualFrame = readAXFrame(of: axWindow) {
             // Some apps (Electron, terminals) apply the size a beat after the call returns. Read again before
             // reporting, because the coordinator sizes the neighbouring zones from this frame.
-            if abs(actualFrame.width - targetFrame.width) > 2 || abs(actualFrame.height - targetFrame.height) > 2 {
-                Thread.sleep(forTimeInterval: 0.06)
-                actualFrame = readAXFrame(of: axWindow) ?? actualFrame
+            // Finder animates its resize, so a read straight after the write can land mid-animation. Keep
+            // reading until the frame reaches the target or stops changing, for at most about half a second.
+            func closeToTarget(_ frame: CGRect) -> Bool {
+                abs(frame.width - targetFrame.width) <= 2 && abs(frame.height - targetFrame.height) <= 2
+            }
+            var attempts = 0
+            while !closeToTarget(actualFrame), attempts < 10 {
+                Thread.sleep(forTimeInterval: 0.05)
+                attempts += 1
+                guard let next = readAXFrame(of: axWindow) else { break }
+                let settled = next == actualFrame && attempts >= 2
+                actualFrame = next
+                if settled { break }
             }
             return .moved(
                 windowID: windowID,
