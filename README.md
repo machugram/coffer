@@ -66,7 +66,7 @@ open build/DerivedData/Build/Products/Agent/Coffer.app
 
 On first launch, allow Coffer under **System Settings → Privacy & Security → Accessibility**. Without that grant, window titles and placement do not work.
 
-Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). The notarized disk image is at [Coffer.dmg](https://pub-37e16769815f488ba73be54a7d7aed98.r2.dev/Coffer.dmg) (R2), with a [GitHub Releases](https://github.com/machugram/coffer/releases) mirror. `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds from source (read [scripts/install.sh](scripts/install.sh) first if you pipe scripts to a shell).
+Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). The notarized disk image is at [Coffer.dmg](https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg) (R2), with a [GitHub Releases](https://github.com/machugram/coffer/releases) mirror. `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds from source (read [scripts/install.sh](scripts/install.sh) first if you pipe scripts to a shell).
 
 ## Tests
 
