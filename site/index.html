@@ -201,7 +201,7 @@
       text-wrap: pretty;
     }
 
-    .hero-actions { margin: 1.25rem 0 0; }
+    .hero-actions { margin: 1.25rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
     @media (min-width: 640px) {
       .lede { font-size: 1rem; }
@@ -265,6 +265,13 @@
       border: 0;
       font-weight: 500;
       cursor: pointer;
+    }
+
+    .btn.quiet {
+      background: var(--secondary);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      padding: 0 0.9rem;
     }
 
     .app-frame {
@@ -747,6 +754,7 @@
           <a href="#notes">Notes</a>
           <a href="#pricing">Free</a>
           <a href="#install">Install</a>
+          <a href="https://github.com/machugram/coffer">GitHub</a>
           <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
         </nav>
       </div>
@@ -763,7 +771,7 @@
         <p class="wordmark">Coffer</p>
         <h1>Stop throwing windows.<br />Own the workspace.</h1>
         <p class="lede">Named multi-app layouts on a gapless canvas. The file is JSON, and apply reads the real Accessibility frame before it moves anything.</p>
-        <p class="hero-actions"><a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a></p>
+        <p class="hero-actions"><a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a> <a class="btn quiet" href="https://github.com/machugram/coffer">Open source on GitHub</a></p>
       </div>
     </section>
 
@@ -1025,7 +1033,7 @@
 
     <section class="feature" id="pricing">
       <h2 id="early-access">Free for now.</h2>
-      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file.</p>
+      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file. The code is open source under the MIT license, <a href="https://github.com/machugram/coffer">on GitHub</a>.</p>
       <div class="price-list">
         <div class="price-row">
           <b>$0</b>
@@ -1051,7 +1059,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
   <footer>
     <div class="bar">
       <span>Coffer · macOS 14+</span>
-      <span>No telemetry · on-demand Accessibility</span>
+      <span>MIT licensed · <a href="https://github.com/machugram/coffer">Source on GitHub</a> · No telemetry</span>
     </div>
   </footer>
 
