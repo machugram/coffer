@@ -563,6 +563,76 @@
     .steps li { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.45; }
     .steps em { font-style: normal; color: var(--muted-foreground); }
 
+    .features {
+      max-width: 64rem;
+      margin: 0 auto;
+      padding: 3rem 1rem 1rem;
+    }
+
+    .features h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+
+    @media (min-width: 640px) {
+      .features { padding: 4rem 1rem 2rem; }
+      .features h2 { font-size: 1.5rem; }
+    }
+
+    .features-lede {
+      margin: 0 0 1.75rem;
+      max-width: 36rem;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.6;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      overflow: hidden;
+    }
+
+    @media (max-width: 900px) {
+      .features-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 560px) {
+      .features-grid { grid-template-columns: 1fr; }
+    }
+
+    .feature-item {
+      padding: 1.25rem;
+      background: var(--background);
+    }
+
+    .feature-item h3 {
+      margin: 0 0 0.4rem;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.35;
+    }
+
+    .feature-item p {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.55;
+    }
+
+    .feature-item code {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+    }
+
     .notes {
       max-width: var(--site-content-width);
       margin: 0 auto;
@@ -673,6 +743,7 @@
         <a class="brand" href="#top">Coffer</a>
         <nav>
           <a href="#studio">Studio</a>
+          <a href="#features">Features</a>
           <a href="#notes">Notes</a>
           <a href="#pricing">Free</a>
           <a href="#install">Install</a>
@@ -783,6 +854,61 @@
               <span>Sorted keys · schema v1</span>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="features" id="features">
+      <h2>What Coffer does.</h2>
+      <p class="features-lede">Draw a workspace once, then apply it from the menu bar, a shortcut, the command line, or an agent.</p>
+      <div class="features-grid">
+        <div class="feature-item">
+          <h3>Gapless zones</h3>
+          <p>Zones are laid out as a partition of the screen. No gaps, no overlaps, and the editor shows the coverage as you drag.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Preview, confirm, undo</h3>
+          <p>See what will move before it does. One undo puts every window back where it was.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Opens what is missing</h3>
+          <p>Applying a workspace launches apps that are not running, waits for their windows, then places them.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Every screen at once</h3>
+          <p>Span All arranges each connected display from its own saved workspace in a single step, with a single undo.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Regular and Work desks</h3>
+          <p>One workspace follows the MacBook, another follows the Dell. Displays are matched by UUID after macOS renames them.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Screen shield</h3>
+          <p>Cover a zone or a whole display for privacy without quitting anything underneath.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Focus modes</h3>
+          <p>Bind a workspace to Work, Deep Work, Do Not Disturb, Personal or Evening, with a time of day. Starting a mode applies it, switches the desk, and can raise the shield.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Capture what you have</h3>
+          <p>Arrange your windows by hand, then capture the screen into a new workspace and refine it in the editor.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Sidecar and AirPlay</h3>
+          <p>An iPad on Sidecar or an AirPlay TV is a screen like any other. Give it a workspace and apply it, and windows are shrunk to fit before they move.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Shortcuts and snapping</h3>
+          <p>Snap the focused window to halves and corners, rotate apps across zones, and open the editor from the keyboard.</p>
+        </div>
+        <div class="feature-item">
+          <h3>A command line and MCP</h3>
+          <p><code>coffer apply</code>, <code>span</code> and <code>undo</code> report whether the move worked. Claude Code and Cursor can drive it over MCP.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Idle means idle</h3>
+          <p>No background daemon, no window polling, no analytics. Workspaces are plain JSON files with backups.</p>
         </div>
       </div>
     </section>
