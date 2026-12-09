@@ -346,6 +346,7 @@ if [[ "$DO_PUBLISH" == 1 ]]; then
       gh release upload "$TAG" "$DMG" "$DMG.sha256" --clobber
     else
       gh release create "$TAG" "$DMG" "$DMG.sha256" \
+        --target "$(git rev-parse HEAD)" \
         --title "Coffer $VERSION" \
         --notes "Notarized universal disk image. Primary download: R2 \`Coffer.dmg\`."
     fi
