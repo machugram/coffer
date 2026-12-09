@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MAN = ROOT / "man" / "coffer.1"
 USAGE = ROOT / "site" / "usage.html"
 
-COMMANDS = ["apply", "span", "rotate", "snap", "shield", "undo", "help"]
+COMMANDS = ["apply", "span", "rotate", "snap", "shield", "undo", "import", "help"]
 
 
 class DocsMatchCliTests(unittest.TestCase):

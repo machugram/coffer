@@ -21,6 +21,9 @@ coffer \- send commands to the running Coffer app and report whether they worked
 .br
 .B coffer undo
 .br
+.B coffer import
+.I file
+.br
 .B coffer help
 .PP
 Any command also accepts
@@ -60,6 +63,17 @@ is given.
 .TP
 .B rotate
 Rotate the apps clockwise across the zones of the current workspace and apply the result.
+.TP
+.BI import " file"
+Add a
+.B .coffer.json
+workspace to Coffer's library.
+.I file
+can be a relative path, an absolute path or start with
+.BR ~ .
+Coffer gives the workspace a new ID and renames it if the name is taken.
+Apply it afterwards with
+.BR "coffer apply" .
 .TP
 .BI snap " placement"
 Snap the focused window.
@@ -189,6 +203,15 @@ Use the exit status in a script:
 .RS
 .nf
 coffer apply Research || echo "Coffer could not apply Research" >&2
+.fi
+.RE
+.PP
+Import a workspace file and apply it:
+.PP
+.RS
+.nf
+coffer import ~/Downloads/focus.coffer.json
+coffer apply Focus
 .fi
 .RE
 .SH SEE ALSO

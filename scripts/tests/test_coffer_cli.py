@@ -83,6 +83,42 @@ class BuildUrlTests(unittest.TestCase):
         with self.assertRaises(self.cli.UsageError):
             self.cli.build_url(["undo", "now"])
 
+    def test_import_sends_an_absolute_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder).resolve() / "my layout.coffer.json"
+            target.write_text("{}", encoding="utf-8")
+            url, command = self.cli.build_url(["import", str(target)])
+            self.assertEqual(command, "import")
+            self.assertEqual(query_of(url), {"file": str(target)})
+
+    def test_import_resolves_relative_and_home_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder).resolve() / "focus.coffer.json"
+            target.write_text("{}", encoding="utf-8")
+            previous = os.getcwd()
+            os.chdir(folder)
+            try:
+                url, _ = self.cli.build_url(["import", "./focus.coffer.json"])
+                self.assertEqual(query_of(url), {"file": str(target)})
+                with mock.patch.dict(os.environ, {"HOME": folder}):
+                    url, _ = self.cli.build_url(["import", "~/focus.coffer.json"])
+                self.assertEqual(query_of(url), {"file": str(target)})
+            finally:
+                os.chdir(previous)
+
+    def test_import_rejects_missing_file_and_wrong_arguments(self):
+        for argv in (["import"], ["import", "/no/such/file.coffer.json"], ["import", "a", "b"], ["import", "--x"]):
+            with self.assertRaises(self.cli.UsageError, msg=argv):
+                self.cli.build_url(argv)
+
+    def test_site_focus_example_is_a_valid_portable_workspace(self):
+        sample = Path(__file__).resolve().parents[2] / "site" / "workspaces" / "focus.coffer.json"
+        doc = json.loads(sample.read_text(encoding="utf-8"))
+        self.assertEqual(doc["name"], "Focus")
+        for zone in doc["zones"]:
+            self.assertEqual(len(zone["rect"]), 4)
+            self.assertTrue(zone["bundleId"].startswith("com.apple."))
+
     def test_unknown_command(self):
         with self.assertRaises(self.cli.UsageError):
             self.cli.build_url(["explode"])

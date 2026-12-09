@@ -1,0 +1,10 @@
+{
+  "name": "Focus",
+  "display": "main",
+  "gap": 8,
+  "zones": [
+    {"label": "Web", "rect": [0, 0, 0.6, 1], "app": "Safari", "bundleId": "com.apple.Safari"},
+    {"label": "Notes", "rect": [0.6, 0, 0.4, 0.5], "app": "Notes", "bundleId": "com.apple.Notes"},
+    {"label": "Terminal", "rect": [0.6, 0.5, 0.4, 0.5], "app": "Terminal", "bundleId": "com.apple.Terminal"}
+  ]
+}

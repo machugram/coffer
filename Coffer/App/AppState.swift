@@ -1583,7 +1583,13 @@ final class AppState {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        importLayout(from: url)
+    }
 
+    /// Imports a `.coffer.json` file (portable, exported or saved format) into the library.
+    /// Returns `true` when a new layout was added. Used by the editor menu and `coffer import`.
+    @discardableResult
+    func importLayout(from url: URL) -> Bool {
         do {
             let data = try Data(contentsOf: url)
             let beforeIDs = Set(library.layouts.map(\.id))
@@ -1601,9 +1607,15 @@ final class AppState {
                 selectedLayoutID = imported.id
                 editor.loadLayout(imported)
                 editor.statusBanner = "Imported '\(imported.name)' into ~/.config/coffer"
+                noteQuickAction("Imported '\(imported.name)'.")
+                return true
             }
+            noteQuickAction("Nothing was imported.")
+            return false
         } catch {
             editor.errorBanner = "Import failed: \(error.localizedDescription)"
+            noteQuickAction("Import failed: \(error.localizedDescription)")
+            return false
         }
     }
 

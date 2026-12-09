@@ -157,6 +157,7 @@ enum CofferCommandReceipt {
 /// - `coffer://snap?placement=leftHalf`
 /// - `coffer://shield?active=true` (or `coffer://shield` to toggle)
 /// - `coffer://undo`
+/// - `coffer://import?file=/absolute/path/to/workspace.coffer.json`
 @MainActor
 enum CofferURLCommandRouter {
     @discardableResult
@@ -268,6 +269,13 @@ enum CofferURLCommandRouter {
                 return false
             }
             return report.failedOutcomes.isEmpty
+
+        case "import":
+            guard let path = param("file"), path.hasPrefix("/") else {
+                appState.noteQuickAction("Import needs an absolute file path.")
+                return false
+            }
+            return appState.importLayout(from: URL(fileURLWithPath: path))
 
         case "mcp":
             let action = (param("tool") ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()

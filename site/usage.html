@@ -282,6 +282,7 @@
             <tr><td><code>coffer apply [name] [regular|work] [--no-launch]</code></td><td>Apply a saved workspace, or the current one with no name. Opens apps that are not running unless <code>--no-launch</code>.</td></tr>
             <tr><td><code>coffer span [regular|work] [--no-launch]</code></td><td>Arrange every connected display at once.</td></tr>
             <tr><td><code>coffer rotate</code></td><td>Rotate the apps clockwise across the zones and apply.</td></tr>
+            <tr><td><code>coffer import &lt;file&gt;</code></td><td>Add a <code>.coffer.json</code> workspace to Coffer's library. Any path works: relative, absolute or <code>~</code>.</td></tr>
             <tr><td><code>coffer snap &lt;placement&gt;</code></td><td>Snap the focused window: leftHalf, rightHalf, centered, topHalf, bottomHalf, topLeft, topRight, bottomLeft, bottomRight.</td></tr>
             <tr><td><code>coffer shield [on|off|toggle]</code></td><td>Turn the screen shield on or off.</td></tr>
             <tr><td><code>coffer undo</code></td><td>Restore window positions from the last apply.</td></tr>
@@ -289,6 +290,7 @@
         </table>
         <pre><code>coffer apply "Main + stack"      # opens missing apps, then places them
 coffer apply tria --no-launch    # place only what is already open
+coffer import ~/Downloads/focus.coffer.json
 coffer snap rightHalf
 coffer undo</code></pre>
         <p>Add <code>--no-wait</code> to any command to return without waiting for the receipt. Set <code>COFFER_APP=/path/to/Coffer.app</code> when several copies are installed.</p>
