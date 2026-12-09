@@ -1,10 +1,11 @@
 name: Release
 
-# Releases are cut on a Mac with an Xcode Apple ID that has Cloud Managed
-# Developer ID (API-key cloud export cannot mint Developer ID). Run this
-# manually from a self-hosted macOS runner that already has that session, or
-# after importing a Developer ID .p12 into the job keychain.
+# Runs automatically on push to main when DEVELOPER_ID_CERTIFICATE_P12 and
+# DEVELOPER_ID_CERTIFICATE_PASSWORD are set, or manually via workflow_dispatch.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       publish_r2:
@@ -14,7 +15,7 @@ on:
       publish_site:
         description: Deploy site/ to Cloudflare Pages
         type: boolean
-        default: false
+        default: true
       publish_github:
         description: Create or update the GitHub Release
         type: boolean
@@ -40,11 +41,15 @@ jobs:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          P12_PASS: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
         run: |
-          if [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$API_KEY" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$API_KEY" ]; then
             echo "App Store Connect secrets are not set; skipping release."
+          elif [ "${{ github.event_name }}" = "push" ] && { [ -z "$P12" ] || [ -z "$P12_PASS" ]; }; then
+            echo "DEVELOPER_ID_CERTIFICATE_P12 and DEVELOPER_ID_CERTIFICATE_PASSWORD secrets are not set yet; skipping automatic main release."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
   release:
@@ -60,6 +65,36 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Import Developer ID certificate
+        env:
+          DEVELOPER_ID_CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$DEVELOPER_ID_CERTIFICATE_P12" ]; then
+            echo "No DEVELOPER_ID_CERTIFICATE_P12 secret provided; relying on runner keychain/Xcode session."
+            exit 0
+          fi
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/coffer-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          printf '%s' "$DEVELOPER_ID_CERTIFICATE_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" \
+            -k "$KEYCHAIN_PATH" \
+            -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            clean="$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//')"
+            [ -n "$clean" ] && EXISTING_KEYCHAINS+=("$clean")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+          rm -f "$CERT_PATH"
+
       - name: Sign, notarize, and publish
         env:
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM || 'GQQ72H5W85' }}
@@ -71,15 +106,18 @@ jobs:
           COFFER_R2_BUCKET: ${{ vars.COFFER_R2_BUCKET || 'coffer-macos' }}
           COFFER_PAGES_PROJECT: ${{ vars.COFFER_PAGES_PROJECT || 'coffer' }}
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_R2: ${{ github.event_name == 'push' || inputs.publish_r2 == true }}
+          PUBLISH_SITE: ${{ github.event_name == 'push' || inputs.publish_site == true }}
+          PUBLISH_GITHUB: ${{ github.event_name == 'push' || inputs.publish_github == true }}
         run: |
           args=(--publish)
-          if [ "${{ inputs.publish_r2 }}" != "true" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$COFFER_R2_BUCKET" ]; then
+          if [ "$PUBLISH_R2" != "true" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$COFFER_R2_BUCKET" ]; then
             args+=(--skip-r2)
           fi
-          if [ "${{ inputs.publish_site }}" != "true" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+          if [ "$PUBLISH_SITE" != "true" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             args+=(--skip-site)
           fi
-          if [ "${{ inputs.publish_github }}" != "true" ]; then
+          if [ "$PUBLISH_GITHUB" != "true" ]; then
             args+=(--skip-github)
           fi
           scripts/release.sh "${args[@]}"
@@ -101,3 +139,8 @@ jobs:
             dist/Coffer.dmg
             dist/Coffer.dmg.sha256
           retention-days: 30
+
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/coffer-signing.keychain-db" "$RUNNER_TEMP/developer-id.p12"
