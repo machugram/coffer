@@ -112,44 +112,74 @@ struct QuickActionsPopover: View {
         }
     }
 
+    private var updateFailed: Bool {
+        if case .failed = appState.updatePhase { return true }
+        return false
+    }
+
     private func updateBanner(_ update: AvailableReleaseUpdate) -> some View {
-        HStack(spacing: 6) {
+        let blocker = appState.updateInstallBlocker
+        return HStack(spacing: 6) {
             Button {
-                appState.openAvailableUpdateReleasePage()
-                dismiss()
+                if blocker == nil {
+                    Task { await appState.installAvailableUpdate() }
+                } else {
+                    appState.openAvailableUpdateReleasePage()
+                    dismiss()
+                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.accentColor)
-                    Text("Update available · \(update.displayTag)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(appState.updatePhase.statusText ?? "Update available · \(update.displayTag)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(updateFailed ? Color.red : Color.primary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !appState.updatePhase.isBusy, !updateFailed, let blocker {
+                            Text(blocker)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Spacer()
-                    Text("Get")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+                    if appState.updatePhase.isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text(blocker == nil ? "Update" : "Get")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Download \(update.displayTag) from GitHub Releases")
+            .disabled(appState.updatePhase.isBusy)
+            .help(blocker == nil
+                  ? "Download \(update.displayTag), check it, install it and reopen Coffer"
+                  : "\(blocker) Opens \(update.displayTag) on GitHub Releases.")
 
-            Button {
-                appState.dismissAvailableUpdate()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
+            if !appState.updatePhase.isBusy {
+                Button {
+                    appState.dismissAvailableUpdate()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss \(update.displayTag) until next release")
+                .accessibilityLabel("Dismiss update notification")
             }
-            .buttonStyle(.plain)
-            .help("Dismiss \(update.displayTag) until next release")
-            .accessibilityLabel("Dismiss update notification")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)

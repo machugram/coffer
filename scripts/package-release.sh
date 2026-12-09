@@ -88,6 +88,24 @@ codesign -d -r- "$APP"
 
 mkdir -p "$DIST"
 rm -f "$DMG"
+
+NOTARY_DIR=""
+cleanup_notary() {
+  if [[ -n "$NOTARY_DIR" ]]; then
+    rm -rf "$NOTARY_DIR"
+  fi
+}
+trap cleanup_notary EXIT
+
+if [[ "$DISTRIBUTABLE" == 1 && -n "${NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
+  NOTARY_DIR="$(mktemp -d)"
+  NOTARY_ZIP="$NOTARY_DIR/Coffer.zip"
+  ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
+  xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait
+  xcrun stapler staple "$APP"
+  echo "Notarized and stapled $APP"
+fi
+
 "$ROOT/scripts/make-dmg.sh" "$APP" "$DMG"
 
 if [[ "$DISTRIBUTABLE" == 1 && -n "${NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
@@ -99,6 +117,8 @@ elif [[ "$DISTRIBUTABLE" == 1 ]]; then
 fi
 
 SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
+printf '%s  %s\n' "$SHA" "$(basename "$DMG")" > "$DMG.sha256"
+echo "Wrote $DMG.sha256"
 cat > "$DIST/coffer.rb" <<EOF
 cask "coffer" do
   version "0.1.3"

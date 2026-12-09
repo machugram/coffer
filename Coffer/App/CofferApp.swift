@@ -43,6 +43,7 @@ final class CofferAppDelegate: NSObject, NSApplicationDelegate {
         CofferMCPAgentInstaller.installBundledScripts()
         NSApp.activate(ignoringOtherApps: true)
         ApplicationsFolderMove.offerIfNeeded()
+        appState.consumePendingUpdateSwapErrorIfAny()
         Task { @MainActor [appState] in
             await appState.syncCurrentSystemFocusFilterOnLaunch()
         }

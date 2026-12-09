@@ -70,11 +70,13 @@ targets:
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
       configs:
         Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos.dev
           EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
         Release:
           ENABLE_HARDENED_RUNTIME: true
           EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
         Agent:
+          PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos.dev
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
         AgentRelease:
           ENABLE_HARDENED_RUNTIME: true

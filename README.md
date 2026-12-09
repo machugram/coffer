@@ -140,6 +140,10 @@ If several copies of Coffer are installed (for example in `/Applications` and in
 
 The app bundles the tool and its manual page ([man/coffer.1](man/coffer.1)), and the cask in [packaging/coffer.cask.rb](packaging/coffer.cask.rb) links both into the PATH and man path when it is installed. From the disk image, link them once (`sudo mkdir -p /usr/local/bin /usr/local/share/man/man1` first if those folders are missing): `sudo ln -s /Applications/Coffer.app/Contents/Resources/coffer /usr/local/bin/coffer` and `sudo ln -s /Applications/Coffer.app/Contents/Resources/coffer.1 /usr/local/share/man/man1/coffer.1`. From a checkout, use `scripts/coffer` and `man ./man/coffer.1`. The walkthrough for everything else is the [usage guide](https://coffer.magio.ie/usage), kept in [site/usage.html](site/usage.html).
 
+## Updates
+
+Coffer checks GitHub Releases about once a day, and on **⋯ → Check for Updates…**. A banner offers **Update Now**: it downloads the disk image, checks the published sha256, requires the new app to carry the same bundle identifier and Developer ID team as the running copy and to pass Gatekeeper, then swaps it in and reopens. Nothing is replaced unless every check passes. The copy has to be in `/Applications` or `~/Applications`; development builds and copies run from a disk image fall back to the release page. The code is [AppUpdateInstaller.swift](Coffer/Core/Updates/AppUpdateInstaller.swift).
+
 ## Debugging
 
 ```bash

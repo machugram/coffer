@@ -97,6 +97,7 @@ final class AppState {
     var selectedQuickActionMessage: String?
     var configDiagnosticMessage: String?
     var availableUpdate: AvailableReleaseUpdate? = nil
+    var updatePhase: AppUpdatePhase = .idle
     private(set) var isCheckingForUpdates = false
 
     var activeSetupProfile: SetupProfile {
@@ -381,12 +382,52 @@ final class AppState {
         }
     }
 
+    /// Why the update cannot be installed from inside the app, or nil when it can.
+    var updateInstallBlocker: String? {
+        guard let update = availableUpdate else { return "No update is available." }
+        if update.downloadURL == nil { return "This release has no disk image to install." }
+        return AppUpdateInstaller.installBlocker()
+    }
+
+    /// Downloads, checks and installs the available update, then reopens Coffer.
+    func installAvailableUpdate() async {
+        guard let update = availableUpdate, !updatePhase.isBusy else { return }
+        if updateInstallBlocker != nil {
+            openAvailableUpdateReleasePage()
+            return
+        }
+        updatePhase = .downloading
+        do {
+            let prepared = try await AppUpdateInstaller.prepare(update: update) { [weak self] phase in
+                self?.updatePhase = phase
+            }
+            updatePhase = .installing
+            try AppUpdateInstaller.launchSwap(for: prepared)
+            CofferLog.updates.info("Installing \(update.displayTag, privacy: .public) and relaunching")
+            NSApp.terminate(nil)
+        } catch {
+            CofferLog.updates.error("Update install failed: \(error.localizedDescription, privacy: .public)")
+            updatePhase = .failed(error.localizedDescription)
+        }
+    }
+
+    func consumePendingUpdateSwapErrorIfAny() {
+        guard !isRunningUnderXCTest else { return }
+        guard let message = AppUpdateInstaller.consumeLastSwapError() else { return }
+        CofferLog.updates.error("Previous update swap failed: \(message, privacy: .public)")
+        let summary = "Update failed: \(message)"
+        selectedQuickActionMessage = summary
+        editor.errorBanner = summary
+    }
+
     func openAvailableUpdateReleasePage() {
         let url = availableUpdate?.releaseURL ?? ProductIdentity.releasesPageURL
         NSWorkspace.shared.open(url)
     }
 
     func dismissAvailableUpdate() {
+        guard !updatePhase.isBusy else { return }
+        updatePhase = .idle
         if let update = availableUpdate {
             UserDefaults.standard.set(update.version, forKey: ReleaseUpdateChecker.dismissedVersionDefaultsKey)
         }
