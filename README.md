@@ -52,10 +52,11 @@ Both are MIT licensed and free to build and run.
 
 ## Sample workspaces
 
-The site offers seven workspaces to import, kept in [site/workspaces](site/workspaces). Each one uses screen positions (`main`, `left`) rather than a display ID, so it fits any Mac. Research and Inbox are also bundled in the app: a fresh install starts with them.
+The site offers eight workspaces to import, kept in [site/workspaces](site/workspaces). Each one uses screen positions (`main`, `left`) rather than a display ID, so it fits any Mac. Research and Inbox are also bundled in the app: a fresh install starts with them.
 
 | File | Workspace |
 |---|---|
+| `focus.coffer.json` | Safari on the left 60%, Notes and Terminal stacked on the right, 8pt gap |
 | `research.coffer.json` | Safari on the left half, Preview and Notes stacked on the right (in the app) |
 | `inbox.coffer.json` | Mail, Calendar and Messages (in the app) |
 | `coding.coffer.json` | VS Code on the left 60%, Terminal and Safari stacked on the right |

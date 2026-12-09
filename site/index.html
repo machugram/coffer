@@ -445,6 +445,11 @@
 
     .dotfile-foot { border-bottom: 0; border-top: 1px solid var(--border); }
 
+    .zone-card { cursor: pointer; }
+    .zone-card.selected { border-color: var(--foreground); box-shadow: inset 0 0 0 1px var(--foreground); }
+    .canvas-dock { display: flex; justify-content: flex-end; gap: 0.5rem; }
+    .canvas-dock button:disabled { opacity: 0.4; cursor: default; }
+
     .feature {
       max-width: var(--site-content-width);
       margin: 0 auto;
@@ -555,15 +560,6 @@
       background: #2c2826;
       color: #f3f2f1;
       border-color: #2c2826;
-    }
-
-    .json-frame { justify-content: flex-start; }
-    .json-frame pre {
-      margin: 0;
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      line-height: 1.55;
-      overflow: auto;
     }
 
     .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.65rem; }
@@ -776,91 +772,82 @@
       </div>
     </section>
 
-    <section class="product" id="studio" aria-label="Layout editor for the tria workspace">
+    <section class="product" id="studio" aria-label="Layout editor and portable layout file">
       <div class="studio-bar">
         <div class="pills" role="group" aria-label="Setup profile">
           <button id="prof-regular" class="active" type="button" onclick="setProfile('regular')">Regular</button>
           <button id="prof-work" type="button" onclick="setProfile('work')">Work</button>
         </div>
+        <button id="btn-gap" class="quiet on" type="button" onclick="toggleGap()">Gap 8pt</button>
         <button id="btn-clamp" class="quiet" type="button" onclick="toggleClamp()">600px min-width</button>
-        <button id="btn-shield" class="quiet" type="button" onclick="toggleShield()">Shield right zone</button>
+        <button id="btn-shield" class="quiet" type="button" onclick="toggleShield()">Shield zone</button>
+        <button id="btn-rotate" class="quiet" type="button" onclick="rotateApps()">Rotate apps</button>
         <button id="btn-airplay" class="quiet" type="button" onclick="selectScreen(3)">AirPlay TV</button>
       </div>
 
       <div class="app-frame">
         <div class="app-header">
-          <div><b>Layout editor</b> <span class="mono" style="color: var(--muted-foreground);">tria</span></div>
-          <div class="status" id="coverage">Gapless · 100%</div>
+          <div><b>Focus</b> <span class="mono" style="color: var(--muted-foreground);">layout</span></div>
+          <div class="status" id="coverage">3 zones</div>
         </div>
         <div class="topology-bar">
           <span class="topology-tag">Screens</span>
-          <div id="scr-0" class="screen-chip" onclick="selectScreen(0)">
-            <b>DELL P2419H (2)</b>
-            <small>1920×1080 · X −3840</small>
-          </div>
-          <div id="scr-1" class="screen-chip" onclick="selectScreen(1)">
-            <b>DELL P2419H (1)</b>
-            <small>1920×1080 · X −1920</small>
-          </div>
-          <div id="scr-2" class="screen-chip active" onclick="selectScreen(2)">
-            <b>Built-in Retina</b>
-            <small>3024×1964 · X 0</small>
-          </div>
-          <div id="scr-3" class="screen-chip" onclick="selectScreen(3)">
-            <b>Living Room Apple TV</b>
-            <small>AirPlay · adaptive</small>
-          </div>
+          <div id="scr-0" class="screen-chip" onclick="selectScreen(0)"><b>1. DELL P2419H (2)</b><small>1920×1080 · X −3840</small></div>
+          <div id="scr-1" class="screen-chip" onclick="selectScreen(1)"><b>2. DELL P2419H (1)</b><small>1920×1080 · X −1920</small></div>
+          <div id="scr-2" class="screen-chip active" onclick="selectScreen(2)"><b>3. Built-in Retina Display</b><small>3024×1964 · X 0</small></div>
+          <div id="scr-3" class="screen-chip" onclick="selectScreen(3)"><b>4. Living Room Apple TV</b><small>AirPlay · adaptive</small></div>
         </div>
         <div class="workbench">
           <div class="canvas-column">
             <div class="display-menubar">
-              <span id="menubar-screen-label">Built-in Retina Display · Regular</span>
-              <span id="menubar-coords" class="mono">3024×1900 usable</span>
+              <span id="menubar-screen-label"></span>
+              <span id="menubar-coords" class="mono"></span>
             </div>
             <div id="usable-stage" class="display-usable">
-              <div id="node-left" class="zone-node">
-                <div id="card-left" class="zone-card">
-                  <span class="zone-name">Left</span>
-                  <span class="zone-pill">OrbStack</span>
-                  <span id="readout-left" class="zone-readout">25% · 480px</span>
+              <div id="node-z-web" class="zone-node">
+                <div id="card-z-web" class="zone-card" onclick="selectZone('z-web')">
+                  <span class="zone-name">Web</span>
+                  <span id="pill-z-web" class="zone-pill"></span>
+                  <span id="readout-z-web" class="zone-readout"></span>
                 </div>
               </div>
-              <div id="node-mid-top" class="zone-node">
-                <div class="zone-card">
-                  <span class="zone-name">Zone 3</span>
-                  <span class="zone-pill">Obsidian</span>
-                  <span id="readout-mid-top" class="zone-readout">40% · 768px</span>
+              <div id="node-z-notes" class="zone-node">
+                <div id="card-z-notes" class="zone-card" onclick="selectZone('z-notes')">
+                  <span class="zone-name">Notes</span>
+                  <span id="pill-z-notes" class="zone-pill"></span>
+                  <span id="readout-z-notes" class="zone-readout"></span>
                 </div>
               </div>
-              <div id="node-mid-bot" class="zone-node">
-                <div class="zone-card">
-                  <span class="zone-name">Zone 4</span>
-                  <span class="zone-pill">Finder</span>
-                  <span id="readout-mid-bot" class="zone-readout">40% · 768px</span>
+              <div id="node-z-term" class="zone-node">
+                <div id="card-z-term" class="zone-card" onclick="selectZone('z-term')">
+                  <span class="zone-name">Terminal</span>
+                  <span id="pill-z-term" class="zone-pill"></span>
+                  <span id="readout-z-term" class="zone-readout"></span>
                 </div>
               </div>
-              <div id="node-right" class="zone-node">
-                <div id="card-right" class="zone-card">
-                  <span class="zone-name">Right</span>
-                  <span id="pill-right" class="zone-pill">Safari</span>
-                  <span id="readout-right" class="zone-readout">35% · 672px</span>
-                </div>
-              </div>
-              <div id="drag-divider-1" class="divider-handle-v" title="Drag to resize the left zone"></div>
+              <div id="drag-divider-1" class="divider-handle-v" title="Drag to resize"></div>
             </div>
             <div class="canvas-footer">
               <span id="stage-status">Drag the divider.</span>
-              <span class="mono">⌘↩ apply · ⌘Z undo</span>
+              <span id="stage-note" class="mono"></span>
+            </div>
+            <div class="canvas-dock">
+              <button id="btn-undo" class="quiet" type="button" onclick="undoStudio()" disabled>Undo</button>
+              <button class="quiet" type="button" onclick="applyStudio()">Review…</button>
+              <button id="btn-apply" class="quiet on" type="button" onclick="applyStudio()">▶ Apply</button>
             </div>
           </div>
           <div class="dotfile-column">
             <div class="dotfile-tabbar">
-              <span>layouts/tria.json</span>
-              <span class="dotfile-status">write + backup</span>
+              <span>focus.coffer.json</span>
+              <span>
+                <button id="btn-copy" class="quiet" type="button" onclick="copyLayout()">Copy</button>
+                <button id="btn-download" class="quiet" type="button" onclick="downloadLayout()">Download</button>
+              </span>
             </div>
             <pre id="live-json" class="dotfile-body"></pre>
             <div class="dotfile-foot">
-              <span>Sorted keys · schema v1</span>
+              <span><a href="workspaces/focus.coffer.json" download>focus.coffer.json</a> · <code>coffer import focus.coffer.json</code></span>
             </div>
           </div>
         </div>
@@ -966,30 +953,12 @@
       </div>
     </section>
 
-    <section class="feature">
-      <h2>The workspace is a JSON file.</h2>
-      <p>Sorted keys, a last-known-good backup, and no account. Hand-edits that fail to parse fall back instead of wiping the layout.</p>
-      <div class="frame json-frame">
-        <pre>{
-  "name": "tria",
-  "schemaVersion": 1,
-  "zones": [
-    { "id": "zone-left", "label": "Left", "rect": { "x": 0, "y": 0, "width": 0.25, "height": 1 } },
-    { "id": "zone-right", "label": "Right", "rect": { "x": 0.65, "y": 0, "width": 0.35, "height": 1 } }
-  ],
-  "assignments": [
-    { "zoneID": "zone-left", "app": { "bundleIdentifier": "dev.kdrag0n.MacVirt", "displayName": "OrbStack" } },
-    { "zoneID": "zone-right", "app": { "bundleIdentifier": "com.apple.Safari", "displayName": "Safari" } }
-  ]
-}</pre>
-      </div>
-    </section>
-
     <section class="feature" id="samples">
       <h2>Start from a sample.</h2>
-      <p>Seven workspaces to import. Each one matches screens by position, not by a display ID, so it fits any Mac. Research and Inbox also come with the app on first launch. Download a file, then choose Import .coffer.json… from the editor's ⋯ menu and swap in your own apps.</p>
+      <p>Eight workspaces to import. Each one matches screens by position, not by a display ID, so it fits any Mac. Research and Inbox also come with the app on first launch. Download a file, then choose Import .coffer.json… from the editor's ⋯ menu and swap in your own apps.</p>
       <div class="frame">
         <ol class="steps">
+          <li><a href="workspaces/focus.coffer.json" download>Focus</a> <em>— Safari, Notes and Terminal</em></li>
           <li><a href="workspaces/research.coffer.json" download>Research</a> <em>— Safari, Preview and Notes</em></li>
           <li><a href="workspaces/inbox.coffer.json" download>Inbox</a> <em>— Mail, Calendar and Messages</em></li>
           <li><a href="workspaces/coding.coffer.json" download>Coding</a> <em>— VS Code, Terminal and Safari</em></li>
@@ -1105,141 +1074,230 @@ scripts/dev.sh test</pre>
     const studio = {
       profile: 'regular',
       screenIdx: 2,
-      leftSplit: 0.25,
-      rightSplit: 0.65,
+      split: 0.6,
+      gap: 8,
       clampSim: false,
-      shieldRight: false,
+      selected: 'z-web',
+      blocked: new Set(),
+      rotation: 0,
+      applied: false,
+      history: [],
       screens: [
-        { name: 'DELL P2419H (2)', uuid: 'CF29AB61-B24E-4325-B4B7-EBE55C08322C', w: 1920, h: 1080, usableH: 1050, x: -3840 },
-        { name: 'DELL P2419H (1)', uuid: '487FAE61-4026-4900-86E1-46132EB0E29A', w: 1920, h: 1080, usableH: 1050, x: -1920 },
-        { name: 'Built-in Retina Display', uuid: '37D8832A-2D66-02CA-B9F7-8F30A301B230', w: 3024, h: 1964, usableH: 1900, x: 0 },
-        { name: 'Living Room Apple TV (AirPlay)', uuid: 'airplay-session-2', isAirPlayOrWireless: true, w: 1280, h: 720, usableH: 720, x: 1512 }
+        { name: 'DELL P2419H (2)', uuid: 'CF29AB61-B24E-4325-B4B7-EBE55C08322C', w: 1920, h: 1080, scale: 1, x: -3840 },
+        { name: 'DELL P2419H (1)', uuid: '487FAE61-4026-4900-86E1-46132EB0E29A', w: 1920, h: 1080, scale: 1, x: -1920 },
+        { name: 'Built-in Retina Display', uuid: '37D8832A-2D66-02CA-B9F7-8F30A301B230', w: 3024, h: 1964, scale: 2, x: 0 },
+        { name: 'Living Room Apple TV', uuid: 'airplay-session-2', w: 1280, h: 720, scale: 1, x: 1512, air: true }
+      ],
+      zones: [
+        { id: 'z-web', label: 'Web', order: 0 },
+        { id: 'z-notes', label: 'Notes', order: 1 },
+        { id: 'z-term', label: 'Terminal', order: 2 }
+      ],
+      apps: [
+        { bundleIdentifier: 'com.apple.Safari', displayName: 'Safari' },
+        { bundleIdentifier: 'com.apple.Notes', displayName: 'Notes' },
+        { bundleIdentifier: 'com.apple.Terminal', displayName: 'Terminal' }
       ]
     };
 
+    const $ = (id) => document.getElementById(id);
+
+    function sortKeysDeep(v) {
+      if (Array.isArray(v)) return v.map(sortKeysDeep);
+      if (v && typeof v === 'object') {
+        const o = {};
+        Object.keys(v).sort().forEach(k => { o[k] = sortKeysDeep(v[k]); });
+        return o;
+      }
+      return v;
+    }
+
+    function snapshot() {
+      return JSON.stringify({ split: studio.split, gap: studio.gap, clampSim: studio.clampSim, blocked: [...studio.blocked], rotation: studio.rotation });
+    }
+    function pushHistory() { studio.history.push(snapshot()); if (studio.history.length > 50) studio.history.shift(); }
+    function markDirty() { studio.applied = false; }
+
     function setProfile(p) {
       studio.profile = p;
-      document.getElementById('prof-regular').classList.toggle('active', p === 'regular');
-      document.getElementById('prof-work').classList.toggle('active', p === 'work');
+      $('prof-regular').classList.toggle('active', p === 'regular');
+      $('prof-work').classList.toggle('active', p === 'work');
       selectScreen(p === 'regular' ? 2 : 0);
     }
 
     function selectScreen(idx) {
       studio.screenIdx = idx;
-      [0, 1, 2, 3].forEach(i => {
-        const el = document.getElementById('scr-' + i);
-        if (el) el.classList.toggle('active', i === idx);
-      });
-      const airBtn = document.getElementById('btn-airplay');
-      if (airBtn) airBtn.classList.toggle('on', idx === 3);
+      [0, 1, 2, 3].forEach(i => $('scr-' + i).classList.toggle('active', i === idx));
+      $('btn-airplay').classList.toggle('on', idx === 3);
+      renderStudio();
+    }
+
+    function selectZone(id) { studio.selected = id; renderStudio(); }
+
+    function toggleGap() {
+      pushHistory(); markDirty();
+      studio.gap = studio.gap ? 0 : 8;
       renderStudio();
     }
 
     function toggleClamp() {
+      pushHistory(); markDirty();
       studio.clampSim = !studio.clampSim;
-      document.getElementById('btn-clamp').classList.toggle('on', studio.clampSim);
       renderStudio();
     }
 
     function toggleShield() {
-      studio.shieldRight = !studio.shieldRight;
-      document.getElementById('btn-shield').classList.toggle('on', studio.shieldRight);
+      pushHistory(); markDirty();
+      if (studio.blocked.has(studio.selected)) studio.blocked.delete(studio.selected);
+      else studio.blocked.add(studio.selected);
       renderStudio();
     }
 
+    function rotateApps() {
+      pushHistory(); markDirty();
+      studio.rotation = (studio.rotation + 1) % studio.apps.length;
+      renderStudio();
+    }
+
+    function applyStudio() {
+      studio.applied = true;
+      renderStudio();
+    }
+
+    function undoStudio() {
+      const prev = studio.history.pop();
+      if (!prev) return;
+      const s = JSON.parse(prev);
+      studio.split = s.split; studio.gap = s.gap; studio.clampSim = s.clampSim;
+      studio.blocked = new Set(s.blocked); studio.rotation = s.rotation;
+      markDirty();
+      renderStudio();
+    }
+
+    function effectiveSplit() {
+      const s = studio.screens[studio.screenIdx];
+      return Math.min(0.75, studio.clampSim ? Math.max(studio.split, 600 / s.w) : studio.split);
+    }
+
+    function zoneRects() {
+      const a = effectiveSplit();
+      const r4 = (n) => Number(n.toFixed(4));
+      return {
+        'z-web': [0, 0, r4(a), 1],
+        'z-notes': [r4(a), 0, r4(1 - a), 0.5],
+        'z-term': [r4(a), 0.5, r4(1 - a), 0.5]
+      };
+    }
+
+    function appFor(i) { return studio.apps[(i + studio.rotation) % studio.apps.length]; }
+
     function renderStudio() {
       const s = studio.screens[studio.screenIdx];
-      const profName = studio.profile === 'regular' ? 'Regular' : 'Work';
-      document.getElementById('menubar-screen-label').textContent = `${s.name} · ${profName}`;
-      document.getElementById('menubar-coords').textContent = `${s.w}×${s.usableH} usable (origin X: ${s.x})`;
+      const rects = zoneRects();
+      const a = effectiveSplit();
+      const gap = studio.gap;
 
-      const minLeft = studio.clampSim ? Math.max(studio.leftSplit, 600 / s.w) : studio.leftSplit;
-      const effectiveLeft = Math.min(0.48, minLeft);
-      const midWidth = Math.max(0.18, studio.rightSplit - effectiveLeft);
-      const rightWidth = 1.0 - studio.rightSplit;
+      $('btn-gap').classList.toggle('on', gap > 0);
+      $('btn-gap').textContent = 'Gap ' + gap + 'pt';
+      $('btn-clamp').classList.toggle('on', studio.clampSim);
+      $('btn-shield').classList.toggle('on', studio.blocked.has(studio.selected));
+      $('btn-rotate').classList.toggle('on', studio.rotation !== 0);
+      $('btn-undo').disabled = studio.history.length === 0;
+      $('btn-apply').textContent = studio.applied ? '✓ Applied' : '▶ Apply';
+      $('menubar-screen-label').textContent = `${studio.screenIdx + 1}. ${s.name} · ${studio.profile === 'regular' ? 'Regular' : 'Work'}`;
+      $('menubar-coords').textContent = `${s.w.toLocaleString('en-US')}×${s.h.toLocaleString('en-US')}`;
+      $('stage-note').textContent = gap ? `Gap ${gap}pt between zones` : 'Gapless';
 
-      const setRect = (id, l, t, w, h) => {
-        const el = document.getElementById(id);
-        el.style.left = (l * 100) + '%';
-        el.style.top = (t * 100) + '%';
-        el.style.width = (w * 100) + '%';
-        el.style.height = (h * 100) + '%';
-      };
+      studio.zones.forEach((z, i) => {
+        const r = rects[z.id];
+        const node = $('node-' + z.id);
+        node.style.left = (r[0] * 100) + '%';
+        node.style.top = (r[1] * 100) + '%';
+        node.style.width = (r[2] * 100) + '%';
+        node.style.height = (r[3] * 100) + '%';
+        node.style.padding = (gap ? Math.max(2, gap / 2) : 0) + 'px';
+        const card = $('card-' + z.id);
+        card.classList.toggle('selected', studio.selected === z.id);
+        card.classList.toggle('blocked', studio.blocked.has(z.id));
+        card.classList.toggle('clamped', studio.clampSim && z.id === 'z-web');
+        $('pill-' + z.id).textContent = studio.blocked.has(z.id) ? 'Shield' : appFor(i).displayName;
+        $('readout-' + z.id).textContent = `${Math.round(r[2] * 100)}%×${Math.round(r[3] * 100)}%`;
+      });
+      $('drag-divider-1').style.left = (a * 100) + '%';
 
-      setRect('node-left', 0, 0, effectiveLeft, 1.0);
-      setRect('node-mid-top', effectiveLeft, 0, midWidth, 0.5);
-      setRect('node-mid-bot', effectiveLeft, 0.5, midWidth, 0.5);
-      setRect('node-right', studio.rightSplit, 0, rightWidth, 1.0);
-      document.getElementById('drag-divider-1').style.left = (effectiveLeft * 100) + '%';
+      const px = Math.round(a * s.w);
+      $('stage-status').textContent = studio.clampSim
+        ? `Web held ${px}px (600px min-width). Other zones reflowed.`
+        : s.air
+          ? `AirPlay stream ${s.w}×${s.h}. Zones stay normalized and settle after 180ms.`
+          : `Drag the divider · Web ${Math.round(a * 100)}% · ${px}px`;
 
-      const pxLeft = Math.round(effectiveLeft * s.w);
-      const pxMid = Math.round(midWidth * s.w);
-      const pxRight = Math.round(rightWidth * s.w);
+      const layout = { name: 'Focus', display: 'main' };
+      if (gap) layout.gap = gap;
+      layout.zones = studio.zones.map((z, i) => {
+        const o = { label: z.label, rect: rects[z.id], app: appFor(i).displayName, bundleId: appFor(i).bundleIdentifier };
+        if (studio.blocked.has(z.id)) o.blocked = true;
+        return o;
+      });
+      studio.json = JSON.stringify(layout, null, 2).replace(/"rect": \[([^\]]*)\]/g, (m, inner) => '"rect": [' + inner.replace(/\s+/g, ' ').trim() + ']');
+      $('live-json').textContent = studio.json;
+    }
 
-      document.getElementById('card-left').classList.toggle('clamped', studio.clampSim);
-      document.getElementById('readout-left').textContent = studio.clampSim
-        ? `Clamped ${pxLeft}px`
-        : `${Math.round(effectiveLeft * 100)}% · ${pxLeft}px`;
-      document.getElementById('readout-mid-top').textContent = studio.clampSim
-        ? `Reflowed · ${pxMid}px`
-        : `${Math.round(midWidth * 100)}% · ${pxMid}px`;
-      document.getElementById('readout-mid-bot').textContent = studio.clampSim
-        ? `Reflowed · ${pxMid}px`
-        : `${Math.round(midWidth * 100)}% · ${pxMid}px`;
-      document.getElementById('card-right').classList.toggle('blocked', studio.shieldRight);
-      document.getElementById('pill-right').textContent = studio.shieldRight ? 'Shield' : 'Safari';
-      document.getElementById('readout-right').textContent = `${Math.round(rightWidth * 100)}% · ${pxRight}px`;
+    // For where the Clipboard API is missing or refused, such as a page opened from disk.
+    function copyViaSelection(text) {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      area.remove();
+      return ok;
+    }
 
-      document.getElementById('stage-status').textContent = studio.clampSim
-        ? `OrbStack held ${pxLeft}px. Neighbors shifted to ${pxMid}px. ${pxLeft} + ${pxMid} + ${pxRight} = ${s.w}.`
-        : s.isAirPlayOrWireless
-          ? `AirPlay stream ${s.w}×${s.h}. Zones stay in 0–1 and settle after 180ms.`
-          : `Gapless. ${pxLeft} + ${pxMid} + ${pxRight} = ${s.w}.`;
+    function copyLayout() {
+      const b = $('btn-copy');
+      const report = (ok) => { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
+      const fallback = () => report(copyViaSelection(studio.json));
+      if (navigator.clipboard) navigator.clipboard.writeText(studio.json).then(() => report(true), fallback);
+      else fallback();
+    }
 
-      const jsonObj = {
-        name: "tria",
-        schemaVersion: 1,
-        setupDisplays: {
-          regularDisplay: { localizedName: studio.screens[2].name, displayUUID: studio.screens[2].uuid },
-          workDisplay: { localizedName: studio.screens[0].name, displayUUID: studio.screens[0].uuid }
-        },
-        zones: [
-          { id: "zone-left", label: "Left", rect: { x: 0, y: 0, width: Number(studio.leftSplit.toFixed(2)), height: 1.0 } },
-          { id: "zone-3", label: "Zone 3", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
-          { id: "zone-4", label: "Zone 4", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0.5, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
-          { id: "zone-right", label: "Right", isScreenBlocked: studio.shieldRight, rect: { x: Number(studio.rightSplit.toFixed(2)), y: 0, width: Number((1 - studio.rightSplit).toFixed(2)), height: 1.0 } }
-        ],
-        assignments: [
-          { zoneID: "zone-left", app: { bundleIdentifier: "dev.kdrag0n.MacVirt", displayName: "OrbStack" } },
-          { zoneID: "zone-3", app: { bundleIdentifier: "md.obsidian", displayName: "Obsidian" } },
-          { zoneID: "zone-4", app: { bundleIdentifier: "com.apple.finder", displayName: "Finder" } },
-          { zoneID: "zone-right", app: { bundleIdentifier: "com.apple.Safari", displayName: "Safari" } }
-        ]
-      };
-      document.getElementById('live-json').textContent = JSON.stringify(jsonObj, null, 2);
+    // Saves the layout as it is shown, including any divider, gap or shield changes.
+    function downloadLayout() {
+      const url = URL.createObjectURL(new Blob([studio.json + '\n'], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'focus.coffer.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     (function initDividerDrag() {
-      const handle = document.getElementById('drag-divider-1');
-      const stage = document.getElementById('usable-stage');
+      const handle = $('drag-divider-1');
+      const stage = $('usable-stage');
       let dragging = false;
-
-      handle.addEventListener('mousedown', (e) => {
-        dragging = true;
-        studio.clampSim = false;
-        document.getElementById('btn-clamp').classList.remove('on');
-        e.preventDefault();
-      });
-
-      window.addEventListener('mousemove', (e) => {
+      const start = (e) => { dragging = true; pushHistory(); markDirty(); studio.clampSim = false; e.preventDefault(); };
+      const move = (e) => {
         if (!dragging) return;
+        const pt = e.touches ? e.touches[0] : e;
         const rect = stage.getBoundingClientRect();
-        const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-        studio.leftSplit = Math.min(0.48, Math.max(0.15, Math.round(relX * 100) / 100));
+        const relX = (pt.clientX - rect.left) / Math.max(1, rect.width);
+        studio.split = Math.min(0.75, Math.max(0.25, Math.round(relX * 100) / 100));
         renderStudio();
-      });
-
-      window.addEventListener('mouseup', () => { dragging = false; });
+      };
+      const end = () => { dragging = false; };
+      handle.addEventListener('mousedown', start);
+      handle.addEventListener('touchstart', start, { passive: false });
+      window.addEventListener('mousemove', move);
+      window.addEventListener('touchmove', move, { passive: true });
+      window.addEventListener('mouseup', end);
+      window.addEventListener('touchend', end);
     })();
 
     renderStudio();
