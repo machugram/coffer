@@ -11,6 +11,7 @@
 		14A0B7EE524E044E2EA8E991 /* ShortcutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC0AD132E1C28D5CBB0E1C22 /* ShortcutValidator.swift */; };
 		1A4831E774C72F74E1CE2927 /* WindowManaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6265C069FD174E3A9C43F15C /* WindowManaging.swift */; };
 		1AF01AFC5D5DBBD3D38B851C /* ApplicationsFolderMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B0E5D15EEB784B0CF6C528 /* ApplicationsFolderMove.swift */; };
+		1E02491783031CF91F326196 /* coffer.1 in Resources */ = {isa = PBXBuildFile; fileRef = C967F46515C1DEE8EF8E1CA9 /* coffer.1 */; };
 		24040CC93015FC10069DEDED /* LayoutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A36275CA129EA245C39A855 /* LayoutValidator.swift */; };
 		2AFBEEEA8AC6B643F2F37DD0 /* CofferConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE99607CD65143FA1DA3138E /* CofferConfigStore.swift */; };
 		2BF709412992FA34F5CF7939 /* research.coffer.json in Resources */ = {isa = PBXBuildFile; fileRef = 91F359768D5EBC06BE199B11 /* research.coffer.json */; };
@@ -33,6 +34,7 @@
 		8AEDF8F1EFA2A7DB544E2A7C /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BC3B6F531004DB3D387129C6 /* Carbon.framework */; };
 		8E3C22A0C6FC32D77421F4C6 /* GlobalHotkeyCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D0F37BDB22373103D1C692B /* GlobalHotkeyCenter.swift */; };
 		91FA4886DAC69FE6290EA5D3 /* QuickActionsPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFB1DD410DFF7BD5088A54EB /* QuickActionsPopover.swift */; };
+		9EDCD8D3F5A821C0D3C7CE70 /* coffer in Resources */ = {isa = PBXBuildFile; fileRef = CD8430F735DB26DEFCE28B58 /* coffer */; };
 		AA3BA0644D60CB58F73F8EE9 /* ScreenBlockerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767D90D176868054C87DFB54 /* ScreenBlockerController.swift */; };
 		AA9720E8B7822DCAE6062E04 /* AppIconProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA82102C02AE1F18DF416527 /* AppIconProvider.swift */; };
 		AB6A30C5D8624ABC727260BB /* ApplicationsFolderMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827D19341BD67AD4F18D544F /* ApplicationsFolderMoveTests.swift */; };
@@ -108,6 +110,8 @@
 		C06998F7A6FCF6C171B3FA0E /* CofferURLCommandRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferURLCommandRouter.swift; sourceTree = "<group>"; };
 		C8081196B30ED819633B950F /* WindowManagementAndFeaturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagementAndFeaturesTests.swift; sourceTree = "<group>"; };
 		C887C1DFE1AA1B55A6B6AD1E /* ScreenArrangementCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenArrangementCapture.swift; sourceTree = "<group>"; };
+		C967F46515C1DEE8EF8E1CA9 /* coffer.1 */ = {isa = PBXFileReference; lastKnownFileType = text.man; path = coffer.1; sourceTree = "<group>"; };
+		CD8430F735DB26DEFCE28B58 /* coffer */ = {isa = PBXFileReference; path = coffer; sourceTree = "<group>"; };
 		D0A9933C5E3756F7D09C3767 /* LayoutValidationAndStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValidationAndStoreTests.swift; sourceTree = "<group>"; };
 		DC0AD132E1C28D5CBB0E1C22 /* ShortcutValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutValidator.swift; sourceTree = "<group>"; };
 		DC9359005C530865FA781F6D /* ScreenOverlayPreviewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenOverlayPreviewController.swift; sourceTree = "<group>"; };
@@ -150,6 +154,14 @@
 				F04204B7D78E5FD05CDA8D03 /* Assets.xcassets */,
 			);
 			path = Coffer;
+			sourceTree = "<group>";
+		};
+		4AFF5EA96F87A9CBE4829A71 /* man */ = {
+			isa = PBXGroup;
+			children = (
+				C967F46515C1DEE8EF8E1CA9 /* coffer.1 */,
+			);
+			path = man;
 			sourceTree = "<group>";
 		};
 		4BF9F91BB29C09A488DE4799 /* Feedback */ = {
@@ -251,6 +263,7 @@
 			children = (
 				39257EE570E731FB898A5CB5 /* Coffer */,
 				FDA5B25457D72BBE047A1CB4 /* CofferTests */,
+				4AFF5EA96F87A9CBE4829A71 /* man */,
 				ECB9FEC4FE667876D03810AE /* scripts */,
 				9237D113E9F9BE36453DD0BD /* site */,
 				8B20CB18E47339EC5D50E8CE /* Frameworks */,
@@ -331,6 +344,7 @@
 		ECB9FEC4FE667876D03810AE /* scripts */ = {
 			isa = PBXGroup;
 			children = (
+				CD8430F735DB26DEFCE28B58 /* coffer */,
 				AD2BC6D4669740B5DD7AD877 /* coffer-mcp */,
 				5B6ABABD9FF7F5A72EAB60D5 /* coffer-mcp-agent */,
 			);
@@ -435,8 +449,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				C6DC443518325AB3B68B4B1E /* Assets.xcassets in Resources */,
+				9EDCD8D3F5A821C0D3C7CE70 /* coffer in Resources */,
 				8AAA5E7AF94E9AD18575E083 /* coffer-mcp in Resources */,
 				62D8D9BEA26A0D96B4F307C0 /* coffer-mcp-agent in Resources */,
+				1E02491783031CF91F326196 /* coffer.1 in Resources */,
 				8A279B1F1B0A75894F299239 /* inbox.coffer.json in Resources */,
 				2BF709412992FA34F5CF7939 /* research.coffer.json in Resources */,
 			);

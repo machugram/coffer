@@ -25,6 +25,13 @@ targets:
     platform: macOS
     sources:
       - path: Coffer
+      # The command line tool and its manual page. The cask links them into the PATH and man path.
+      - path: scripts/coffer
+        type: file
+        buildPhase: resources
+      - path: man/coffer.1
+        type: file
+        buildPhase: resources
       - path: scripts/coffer-mcp
         type: file
         buildPhase: resources

@@ -9,4 +9,6 @@ cask "coffer" do
   depends_on macos: ">= :sonoma"
 
   app "Coffer.app"
+  binary "#{appdir}/Coffer.app/Contents/Resources/coffer"
+  manpage "#{appdir}/Coffer.app/Contents/Resources/coffer.1"
 end
