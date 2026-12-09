@@ -11,7 +11,7 @@ configs:
   Release: release
   # Agent desk, for running and testing.
   Agent: debug
-  # Agent desk, optimized. scripts/package-release.sh archives this.
+  # Agent desk, optimized. scripts/release.sh archives this.
   AgentRelease: release
 
 settings:
@@ -55,7 +55,7 @@ targets:
         CURRENT_PROJECT_VERSION: "4"
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         CODE_SIGN_ENTITLEMENTS: Coffer/App/Coffer.entitlements
-        # Defaults come from scripts/generate-xcodeproj.sh. Forks: export
+        # Defaults come from scripts/dev.sh. Forks: export
         # DEVELOPMENT_TEAM / CODE_SIGN_STYLE / CODE_SIGN_IDENTITY then run that script
         # (see CONTRIBUTING.md). Ad-hoc "-" changes the CDHash every rebuild and TCC drops.
         CODE_SIGN_STYLE: ${CODE_SIGN_STYLE}
@@ -70,11 +70,13 @@ targets:
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
       configs:
         Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos.dev
           EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
         Release:
           ENABLE_HARDENED_RUNTIME: true
           EXCLUDED_SOURCE_FILE_NAMES: "CofferMCPTools.swift CofferAgentRoutes.swift"
         Agent:
+          PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos.dev
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
         AgentRelease:
           ENABLE_HARDENED_RUNTIME: true
