@@ -73,6 +73,15 @@ final class FakeWindowManager: WindowManaging {
         return .moved(windowID: window.id, appName: window.appDisplayName, targetFrame: actual)
     }
 
+    private(set) var fullScreenWindowIDs: [String] = []
+    func enterNativeFullScreen(_ window: DiscoveredWindow, on targetFrame: CGRect) -> WindowMoveOutcome {
+        let outcome = setWindowFrame(window, to: targetFrame)
+        if outcome.isSuccess {
+            fullScreenWindowIDs.append(window.id)
+        }
+        return outcome
+    }
+
     func raiseWindowToFront(_ window: DiscoveredWindow) {
         raisedWindowIDs.append(window.id)
     }
@@ -106,6 +115,45 @@ final class FakeWindowManager: WindowManaging {
 @MainActor
 final class WindowManagementAndFeaturesTests: XCTestCase {
     private var tempRoot: URL!
+
+    private func applyToFake(zones: [LayoutZone], appZoneID: String) -> FakeWindowManager {
+        let manager = FakeWindowManager()
+        manager.windows = [
+            DiscoveredWindow(
+                id: "safari-1",
+                processIdentifier: 101,
+                bundleIdentifier: "com.apple.Safari",
+                appDisplayName: "Safari",
+                disambiguationLabel: "Safari",
+                frame: CGRect(x: 80, y: 80, width: 900, height: 650),
+                isFrontmostApp: true
+            ),
+        ]
+        var layout = SavedLayout.starterThreeZone()
+        layout.zones = zones
+        layout.assignments = [
+            AppAssignment(zoneID: appZoneID, app: AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari")),
+        ]
+        let plan = LayoutApplyCoordinator.buildPreflightPlan(
+            for: layout,
+            profile: .regular,
+            defaultSoftFocus: false,
+            windowManager: manager
+        )
+        _ = LayoutApplyCoordinator.executeConfirmedPlan(plan, windowManager: manager)
+        return manager
+    }
+
+    func testLoneZoneUsesNativeFullScreen() {
+        let zone = LayoutZone(id: "only", label: "Only", order: 0, rect: .fullScreen)
+        XCTAssertEqual(applyToFake(zones: [zone], appZoneID: "only").fullScreenWindowIDs, ["safari-1"])
+    }
+
+    func testOneAppBesideEmptyZonesStaysInItsZone() {
+        let manager = applyToFake(zones: SavedLayout.starterThreeZone().zones, appZoneID: "zone-top-right")
+        XCTAssertTrue(manager.fullScreenWindowIDs.isEmpty)
+        XCTAssertNotNil(manager.movedFrames["safari-1"])
+    }
 
     override func setUpWithError() throws {
         tempRoot = FileManager.default.temporaryDirectory

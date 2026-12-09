@@ -507,6 +507,9 @@ protocol WindowManaging {
     func enumerateEligibleWindows(bundleIdentifiers: Set<String>?) -> [DiscoveredWindow]
     func focusedEligibleWindow() -> DiscoveredWindow?
     func setWindowFrame(_ window: DiscoveredWindow, to targetFrame: CGRect) -> WindowMoveOutcome
+    /// Puts the window in macOS native full screen on the display holding `targetFrame`.
+    /// A window that cannot go full screen fills `targetFrame` instead.
+    func enterNativeFullScreen(_ window: DiscoveredWindow, on targetFrame: CGRect) -> WindowMoveOutcome
     /// Raises one matched window. Does not order the app's other windows.
     func raiseWindowToFront(_ window: DiscoveredWindow)
     func bringApplicationToFront(processIdentifier: pid_t)
@@ -515,6 +518,10 @@ protocol WindowManaging {
 }
 
 extension WindowManaging {
+    func enterNativeFullScreen(_ window: DiscoveredWindow, on targetFrame: CGRect) -> WindowMoveOutcome {
+        setWindowFrame(window, to: targetFrame)
+    }
+
     func enumerateEligibleWindows() -> [DiscoveredWindow] {
         enumerateEligibleWindows(bundleIdentifiers: nil)
     }
@@ -831,6 +838,45 @@ final class AccessibilityWindowAdapter: WindowManaging {
         return outcome
     }
 
+    func enterNativeFullScreen(_ window: DiscoveredWindow, on targetFrame: CGRect) -> WindowMoveOutcome {
+        guard isAccessibilityTrusted() else {
+            return .permissionMissing
+        }
+
+        guard let matchedAXWindow = resolveMatchedAXWindow(for: window) else {
+            return .noEligibleWindow(bundleIdentifier: window.bundleIdentifier, appName: window.appDisplayName)
+        }
+
+        var isSettable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(matchedAXWindow, "AXFullScreen" as CFString, &isSettable) == .success,
+              isSettable.boolValue else {
+            return setWindowFrame(window, to: targetFrame)
+        }
+
+        // Already full screen on this display: leave it, rather than leaving and re-entering.
+        if isNativeFullScreen(matchedAXWindow),
+           let current = Self.readAXFrame(of: matchedAXWindow),
+           targetFrame.contains(CGPoint(x: current.midX, y: current.midY)) {
+            pendingSettleTasksByWindowID.removeValue(forKey: window.id)?.forEach { $0.cancel() }
+            return .moved(windowID: window.id, appName: window.appDisplayName, targetFrame: current)
+        }
+
+        // macOS makes a window full screen on whichever display holds it, so move it there first.
+        let outcome = setWindowFrame(window, to: targetFrame)
+        guard outcome.isSuccess else { return outcome }
+
+        // Ask for full screen only after the move's delayed passes finish, so they cannot fight the transition.
+        // Kept in the same list so Undo or a re-apply cancels it.
+        let settling = pendingSettleTasksByWindowID[window.id] ?? []
+        let enter = Task { @MainActor in
+            for task in settling { await task.value }
+            guard !Task.isCancelled else { return }
+            _ = AXUIElementSetAttributeValue(matchedAXWindow, "AXFullScreen" as CFString, kCFBooleanTrue)
+        }
+        pendingSettleTasksByWindowID[window.id] = settling + [enter]
+        return outcome
+    }
+
     func raiseWindowToFront(_ window: DiscoveredWindow) {
         if let app = NSRunningApplication(processIdentifier: window.processIdentifier) {
             if app.isHidden {
@@ -986,23 +1032,23 @@ final class AccessibilityWindowAdapter: WindowManaging {
         return true
     }
 
-    private func exitNativeFullScreenIfNeeded(_ axWindow: AXUIElement) -> Bool {
-        var isFull = false
+    private func isNativeFullScreen(_ axWindow: AXUIElement) -> Bool {
         var fullScreenRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(axWindow, "AXFullScreen" as CFString, &fullScreenRef) == .success,
            let flag = fullScreenRef as? Bool,
            flag {
-            isFull = true
-        } else {
-            var subroleRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(axWindow, kAXSubroleAttribute as CFString, &subroleRef) == .success,
-               let subrole = subroleRef as? String,
-               subrole == "AXFullScreenWindow" {
-                isFull = true
-            }
+            return true
         }
+        var subroleRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axWindow, kAXSubroleAttribute as CFString, &subroleRef) == .success,
+           let subrole = subroleRef as? String {
+            return subrole == "AXFullScreenWindow"
+        }
+        return false
+    }
 
-        guard isFull else { return false }
+    private func exitNativeFullScreenIfNeeded(_ axWindow: AXUIElement) -> Bool {
+        guard isNativeFullScreen(axWindow) else { return false }
 
         let setErr = AXUIElementSetAttributeValue(axWindow, "AXFullScreen" as CFString, kCFBooleanFalse)
         if setErr != .success {

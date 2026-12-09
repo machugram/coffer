@@ -385,6 +385,8 @@ enum LayoutApplyCoordinator {
         var clampedBottomEdges: [(plannedMaxY: CGFloat, actualMaxY: CGFloat, minX: CGFloat, maxX: CGFloat)] = []
 
         let gap = CGFloat(plan.layout.effectiveWindowGapPoints)
+        // A zone with no other zone beside it is the whole screen, so it gets macOS native full screen.
+        let isLoneZone = plan.layout.zones.count == 1
         for move in plannedMoves {
             var adjustedTarget = move.targetFrame
 
@@ -410,7 +412,9 @@ enum LayoutApplyCoordinator {
                 }
             }
 
-            let outcome = windowManager.setWindowFrame(move.window, to: adjustedTarget)
+            let outcome = isLoneZone
+                ? windowManager.enterNativeFullScreen(move.window, on: adjustedTarget)
+                : windowManager.setWindowFrame(move.window, to: adjustedTarget)
             if case .moved(_, _, let actualFrame) = outcome {
                 movedOutcomes.append(outcome)
                 var postMoveWindow = move.window

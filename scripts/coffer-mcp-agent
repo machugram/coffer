@@ -401,7 +401,8 @@ def build_screen(app_names, screen_query):
         return _text(screen_error, error=True)
 
     current = _frames_on_screen(apps, screen)
-    if _already_placed(apps, current, screen):
+    # One app goes to native full screen, which a maximized window is not, so always hand that to Coffer.
+    if len(apps) > 1 and _already_placed(apps, current, screen):
         return _text(_summary(screen, apps, current))
 
     for app, frame in zip(apps, current):
