@@ -1,6 +1,6 @@
 # Coffer
 
-[![Test](https://github.com/machugram/coffer/actions/workflows/test.yml/badge.svg?branch=develop)](https://github.com/machugram/coffer/actions/workflows/test.yml)
+[![Dev](https://github.com/machugram/coffer/actions/workflows/dev.yml/badge.svg?branch=develop)](https://github.com/machugram/coffer/actions/workflows/dev.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-lightgrey)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-orange)
@@ -71,32 +71,24 @@ To use one, open the editor's ⋯ menu, choose **Import .coffer.json…** and pi
 macOS 14 or later, Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
-scripts/generate-xcodeproj.sh
-xcodebuild -scheme Coffer -destination 'platform=macOS' -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/Coffer.app
-```
-
-Agent desk:
-
-```bash
-xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS' -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Agent/Coffer.app
+scripts/dev.sh        # build and run Coffer (Debug)
+scripts/dev.sh agent  # build and run CofferAgent (Agent)
 ```
 
 On first launch, allow Coffer under **System Settings → Privacy & Security → Accessibility**. Without that grant, window titles and placement do not work.
 
-Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). The notarized disk image is at [Coffer.dmg](https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg) (R2), with a [GitHub Releases](https://github.com/machugram/coffer/releases) mirror. `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds from source (read [scripts/install.sh](scripts/install.sh) first if you pipe scripts to a shell).
+Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). The notarized disk image is at [Coffer.dmg](https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg) (R2), with a [GitHub Releases](https://github.com/machugram/coffer/releases) mirror. `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds from source (read [site/install.sh](site/install.sh) first if you pipe scripts to a shell).
+
+For signed production releases, `scripts/release.sh` builds, notarizes, and writes `dist/Coffer.dmg` (and `scripts/release.sh --publish` also pushes to Cloudflare R2, Cloudflare Pages, and GitHub Releases).
 
 ## Tests
 
 ```bash
-python3 -I -m unittest discover -s scripts/tests  # MCP script
-scripts/generate-xcodeproj.sh
-xcodebuild test -scheme Coffer -destination 'platform=macOS' -derivedDataPath build/DerivedData \
-  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+scripts/dev.sh test              # Python tests + Coffer unit tests
+scripts/dev.sh test CofferAgent  # Python tests + CofferAgent unit tests
 ```
 
-CI runs both on every pull request, for both the `Coffer` and `CofferAgent` schemes.
+CI runs both on every pull request (`.github/workflows/dev.yml`), for both the `Coffer` and `CofferAgent` schemes.
 
 ## MCP / agent
 

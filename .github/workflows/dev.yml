@@ -1,4 +1,4 @@
-name: Test
+name: Dev
 
 on:
   pull_request:
@@ -10,18 +10,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: dev-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  mcp:
-    name: MCP script
+  scripts:
+    name: MCP & docs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
-      - name: MCP script
+      - name: Run script tests
         run: python3 -I -m unittest discover -s scripts/tests -v
 
   app:
@@ -39,11 +39,10 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate the project
-        run: scripts/generate-xcodeproj.sh
+      - name: Generate project
+        run: scripts/dev.sh project
 
-      # The project pins a local Apple Development certificate, which the runner does not have.
-      # Ad-hoc signing is enough to run the unit tests.
+      # The project keeps DEVELOPMENT_TEAM blank. Ad-hoc signing is enough to run the unit tests.
       - name: Test
         run: |
           set -o pipefail

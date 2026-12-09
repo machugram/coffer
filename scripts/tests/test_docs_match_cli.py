@@ -90,7 +90,7 @@ class DocsMatchCliTests(unittest.TestCase):
             cask = (ROOT / path).read_text(encoding="utf-8")
             self.assertIn('binary "#{appdir}/Coffer.app/Contents/Resources/coffer"', cask)
             self.assertIn('manpage "#{appdir}/Coffer.app/Contents/Resources/coffer.1"', cask)
-        packaging = (ROOT / "scripts" / "package-release.sh").read_text(encoding="utf-8")
+        packaging = (ROOT / "scripts" / "release.sh").read_text(encoding="utf-8")
         self.assertIn("Contents/Resources/coffer.1", packaging)
         self.assertTrue((ROOT / "scripts" / "coffer").stat().st_mode & 0o111, "scripts/coffer must stay executable")
 
