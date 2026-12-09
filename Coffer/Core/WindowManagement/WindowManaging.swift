@@ -32,6 +32,8 @@ struct DiscoveredWindow: Equatable, Hashable, Identifiable, Sendable {
     var frame: CGRect
     var isFrontmostApp: Bool
     var isMinimized: Bool = false
+    /// Front-to-back window stacking order from `CGWindowListCopyWindowInfo` (`0` = frontmost).
+    var zOrderIndex: Int? = nil
 }
 
 /// Typed per-window outcomes (BUILD_PLAN architecture guidance).
@@ -73,6 +75,21 @@ enum WindowMoveOutcome: Equatable, Sendable {
             return "\(appName) refused the requested window size."
         }
     }
+}
+
+/// How a saved `DisplayReference` was matched to a live `ConnectedDisplay`.
+enum DisplayMatchMethod: Equatable, Hashable, Sendable {
+    case uuid
+    case nameAndGeometry
+    case wireless
+    case rememberedFallback
+    case role
+}
+
+/// Resolved live display together with the tier that matched it.
+struct DisplayResolution: Equatable, Sendable {
+    var display: ConnectedDisplay
+    var method: DisplayMatchMethod
 }
 
 /// Central coordinate conversion and display resolution helpers.
@@ -144,57 +161,328 @@ enum DisplayGeometry {
         return target.width < current.width - 2 || target.height < current.height - 2
     }
 
-    /// Resolves a layout's target display for `profile` following PRD §8:
-    /// 1) stable UUID when available,
-    /// 2) else localizedName + resolution + scale,
-    /// 3) else remembered fallback for that setup profile if connected.
+    /// Returns the primary (menu-bar) display in `connected`: origin at `(0, 0)` in AX coordinates,
+    /// or the display closest to `(0, 0)` if none sits strictly at origin.
+    static func mainDisplay(in connected: [ConnectedDisplay]) -> ConnectedDisplay? {
+        guard !connected.isEmpty else { return nil }
+        if let atOrigin = connected.first(where: {
+            abs($0.fullFrame.minX) <= 1.0 && abs($0.fullFrame.minY) <= 1.0
+        }) {
+            return atOrigin
+        }
+        return connected.min { a, b in
+            hypot(a.fullFrame.minX, a.fullFrame.minY) < hypot(b.fullFrame.minX, b.fullFrame.minY)
+        } ?? connected.first
+    }
+
+    /// Computes live spatial roles (`.main`, `.left(k)`, `.right(k)`, `.above(k)`, `.below(k)`)
+    /// from the global frame arrangement in `connected`, independent of array ordering.
+    static func rolesByDisplayID(for connected: [ConnectedDisplay]) -> [String: DisplayRole] {
+        guard let main = mainDisplay(in: connected) else { return [:] }
+        var roles: [String: DisplayRole] = [main.id: .main]
+
+        var leftDisplays: [ConnectedDisplay] = []
+        var rightDisplays: [ConnectedDisplay] = []
+        var aboveDisplays: [ConnectedDisplay] = []
+        var belowDisplays: [ConnectedDisplay] = []
+
+        for display in connected where display.id != main.id {
+            let frame = display.fullFrame
+            let mainFrame = main.fullFrame
+            let dx = frame.midX - mainFrame.midX
+            let dy = frame.midY - mainFrame.midY
+
+            let horizontalGap = max(mainFrame.minX - frame.maxX, frame.minX - mainFrame.maxX)
+            let verticalGap = max(mainFrame.minY - frame.maxY, frame.minY - mainFrame.maxY)
+
+            let isVertical = (verticalGap >= -8 && horizontalGap < -8)
+                || (verticalGap > horizontalGap && abs(dy) > abs(dx))
+
+            if isVertical {
+                if dy < 0 {
+                    aboveDisplays.append(display)
+                } else {
+                    belowDisplays.append(display)
+                }
+            } else if dx < 0 {
+                leftDisplays.append(display)
+            } else {
+                rightDisplays.append(display)
+            }
+        }
+
+        leftDisplays.sort { a, b in
+            if abs(a.fullFrame.midX - b.fullFrame.midX) > 1 {
+                return a.fullFrame.midX > b.fullFrame.midX
+            }
+            if abs(a.fullFrame.midY - b.fullFrame.midY) > 1 {
+                return a.fullFrame.midY < b.fullFrame.midY
+            }
+            return a.id < b.id
+        }
+        rightDisplays.sort { a, b in
+            if abs(a.fullFrame.midX - b.fullFrame.midX) > 1 {
+                return a.fullFrame.midX < b.fullFrame.midX
+            }
+            if abs(a.fullFrame.midY - b.fullFrame.midY) > 1 {
+                return a.fullFrame.midY < b.fullFrame.midY
+            }
+            return a.id < b.id
+        }
+        aboveDisplays.sort { a, b in
+            if abs(a.fullFrame.midY - b.fullFrame.midY) > 1 {
+                return a.fullFrame.midY > b.fullFrame.midY
+            }
+            if abs(a.fullFrame.midX - b.fullFrame.midX) > 1 {
+                return a.fullFrame.midX < b.fullFrame.midX
+            }
+            return a.id < b.id
+        }
+        belowDisplays.sort { a, b in
+            if abs(a.fullFrame.midY - b.fullFrame.midY) > 1 {
+                return a.fullFrame.midY < b.fullFrame.midY
+            }
+            if abs(a.fullFrame.midX - b.fullFrame.midX) > 1 {
+                return a.fullFrame.midX < b.fullFrame.midX
+            }
+            return a.id < b.id
+        }
+
+        for (index, display) in leftDisplays.enumerated() {
+            roles[display.id] = .left(index + 1)
+        }
+        for (index, display) in rightDisplays.enumerated() {
+            roles[display.id] = .right(index + 1)
+        }
+        for (index, display) in aboveDisplays.enumerated() {
+            roles[display.id] = .above(index + 1)
+        }
+        for (index, display) in belowDisplays.enumerated() {
+            roles[display.id] = .below(index + 1)
+        }
+
+        return roles
+    }
+
+    /// Stamps computed spatial roles onto `reference.role` for live connected displays.
+    static func assignRoles(to connected: [ConnectedDisplay]) -> [ConnectedDisplay] {
+        let roles = rolesByDisplayID(for: connected)
+        return connected.map { display in
+            var copy = display
+            copy.reference.role = roles[display.id]
+            return copy
+        }
+    }
+
+    /// Resolves a layout's target display for `profile`:
+    /// 1) desired display via UUID -> name+res+scale -> AirPlay/wireless,
+    /// 2) remembered fallback for that setup profile via UUID -> name+res+scale -> wireless,
+    /// 3) desired display's spatial role relative to main (for shared configs across different Macs).
     static func resolveDisplay(
         for layout: SavedLayout,
         profile: SetupProfile,
         connected: [ConnectedDisplay]
     ) -> ConnectedDisplay? {
+        resolveDisplayWithDetails(for: layout, profile: profile, connected: connected)?.display
+    }
+
+    static func resolveDisplayWithDetails(
+        for layout: SavedLayout,
+        profile: SetupProfile,
+        connected: [ConnectedDisplay],
+        excludingDisplayIDs: Set<String> = []
+    ) -> DisplayResolution? {
         let desired = layout.resolvedTargetDisplay(for: profile)
-        if let direct = matchDisplay(desired, in: connected) {
+        if let direct = matchDisplayWithDetails(
+            desired,
+            in: connected,
+            excludingDisplayIDs: excludingDisplayIDs,
+            allowRoleFallback: false
+        ) {
             return direct
         }
         if let fallback = layout.resolvedRememberedFallback(for: profile),
-           let matchedFallback = matchDisplay(fallback, in: connected) {
-            return matchedFallback
+           let matchedFallback = matchDisplayWithDetails(
+               fallback,
+               in: connected,
+               excludingDisplayIDs: excludingDisplayIDs,
+               allowRoleFallback: false
+           ) {
+            return DisplayResolution(display: matchedFallback.display, method: .rememberedFallback)
         }
-        return nil
+        return matchDisplayWithDetails(
+            desired,
+            in: connected,
+            excludingDisplayIDs: excludingDisplayIDs,
+            allowRoleFallback: true
+        )
     }
 
     static func matchDisplay(_ reference: DisplayReference, in connected: [ConnectedDisplay]) -> ConnectedDisplay? {
+        matchDisplayWithDetails(reference, in: connected)?.display
+    }
+
+    static func matchDisplayWithDetails(
+        _ reference: DisplayReference,
+        in connected: [ConnectedDisplay],
+        excludingDisplayIDs: Set<String> = [],
+        allowRoleFallback: Bool = true
+    ) -> DisplayResolution? {
+        let pool = connected.filter { !excludingDisplayIDs.contains($0.id) }
+        guard !pool.isEmpty else { return nil }
+
         // Tier 1: Exact hardware UUID match.
         if let uuid = reference.displayUUID, !uuid.isEmpty,
-           let byUUID = connected.first(where: { $0.reference.displayUUID == uuid }) {
-            return byUUID
+           let byUUID = pool.first(where: { $0.reference.displayUUID == uuid }) {
+            return DisplayResolution(display: byUUID, method: .uuid)
         }
         // Tier 2a: Exact localizedName + resolution + scaleFactor match.
-        if let exact = connected.first(where: { candidate in
+        if let exact = pool.first(where: { candidate in
             candidate.reference.localizedName.caseInsensitiveCompare(reference.localizedName) == .orderedSame &&
             candidate.reference.pixelWidth == reference.pixelWidth &&
             candidate.reference.pixelHeight == reference.pixelHeight &&
             abs(candidate.reference.scaleFactor - reference.scaleFactor) < 0.05
         }) {
-            return exact
+            return DisplayResolution(display: exact, method: .nameAndGeometry)
         }
         // Tier 2b: AirPlay / Sidecar / Wireless Display stream-resolution & ephemeral-UUID tolerance.
         // Virtual AirPlay displays can rotate their CGDisplay UUID across Wi-Fi sessions and renegotiate
         // stream dimensions (e.g. 1080p vs 720p or "Optimize for Apple TV" vs "Optimize for Mac").
-        if let byWirelessName = connected.first(where: { candidate in
+        if let byWirelessName = pool.first(where: { candidate in
             (reference.isAirPlayOrWireless || candidate.reference.isAirPlayOrWireless) &&
             candidate.reference.localizedName.caseInsensitiveCompare(reference.localizedName) == .orderedSame
         }) {
-            return byWirelessName
+            return DisplayResolution(display: byWirelessName, method: .wireless)
         }
         if reference.isAirPlayOrWireless {
-            let wirelessCandidates = connected.filter(\.reference.isAirPlayOrWireless)
+            let wirelessCandidates = pool.filter(\.reference.isAirPlayOrWireless)
             if wirelessCandidates.count == 1 {
-                return wirelessCandidates[0]
+                return DisplayResolution(display: wirelessCandidates[0], method: .wireless)
+            }
+        }
+        // Tier 3: Spatial role fallback relative to the primary display (strict side match; never crosses onto main).
+        if allowRoleFallback, let desiredRole = reference.role {
+            let liveRoles = rolesByDisplayID(for: connected)
+            if let exactRole = pool.first(where: { liveRoles[$0.id] == desiredRole }) {
+                return DisplayResolution(display: exactRole, method: .role)
+            }
+            if desiredRole.rank > 1,
+               let clampedSameSide = bestSameSideCandidate(for: desiredRole, in: pool, liveRoles: liveRoles) {
+                return DisplayResolution(display: clampedSameSide, method: .role)
             }
         }
         return nil
+    }
+
+    /// Picks the smartest fallback display when `desired` did not auto-resolve:
+    /// when `desired` targeted a secondary screen, prefer an unclaimed non-main display over main.
+    static func preferredUnresolvedFallback(
+        for desired: DisplayReference,
+        in connected: [ConnectedDisplay],
+        excludingDisplayIDs: Set<String> = []
+    ) -> ConnectedDisplay? {
+        let pool = connected.filter { !excludingDisplayIDs.contains($0.id) }
+        guard !pool.isEmpty else { return nil }
+
+        if desired.role?.isSecondary == true {
+            let liveRoles = rolesByDisplayID(for: connected)
+            let secondaryCandidates = pool.filter { liveRoles[$0.id]?.isSecondary == true }
+            if let bestSecondary = secondaryCandidates.min(by: { a, b in
+                let roleA = liveRoles[a.id] ?? .main
+                let roleB = liveRoles[b.id] ?? .main
+                let horizA = isHorizontalSecondary(roleA)
+                let horizB = isHorizontalSecondary(roleB)
+                if horizA != horizB { return horizA }
+                return roleA.rank < roleB.rank
+            }) {
+                return bestSecondary
+            }
+        }
+
+        return mainDisplay(in: pool) ?? pool.first
+    }
+
+    /// Matches a `DisplayReference` against an array of `DisplayReference`s (used when only references are available).
+    static func matchDisplayReference(
+        _ reference: DisplayReference,
+        in available: [DisplayReference],
+        allowRoleFallback: Bool = true
+    ) -> (reference: DisplayReference, method: DisplayMatchMethod)? {
+        if let uuid = reference.displayUUID, !uuid.isEmpty,
+           let byUUID = available.first(where: { $0.displayUUID == uuid }) {
+            return (byUUID, .uuid)
+        }
+        if let exact = available.first(where: { candidate in
+            candidate.localizedName.caseInsensitiveCompare(reference.localizedName) == .orderedSame &&
+            candidate.pixelWidth == reference.pixelWidth &&
+            candidate.pixelHeight == reference.pixelHeight &&
+            abs(candidate.scaleFactor - reference.scaleFactor) < 0.05
+        }) {
+            return (exact, .nameAndGeometry)
+        }
+        if let byWirelessName = available.first(where: { candidate in
+            (reference.isAirPlayOrWireless || candidate.isAirPlayOrWireless) &&
+            candidate.localizedName.caseInsensitiveCompare(reference.localizedName) == .orderedSame
+        }) {
+            return (byWirelessName, .wireless)
+        }
+        if reference.isAirPlayOrWireless {
+            let wirelessCandidates = available.filter(\.isAirPlayOrWireless)
+            if wirelessCandidates.count == 1 {
+                return (wirelessCandidates[0], .wireless)
+            }
+        }
+        if allowRoleFallback, let desiredRole = reference.role {
+            if let exactRole = available.first(where: { $0.role == desiredRole }) {
+                return (exactRole, .role)
+            }
+            if desiredRole.rank > 1,
+               let sameSide = available.first(where: { candidate in
+                   guard let candidateRole = candidate.role else { return false }
+                   return isSameSide(candidateRole, desiredRole)
+               }) {
+                return (sameSide, .role)
+            }
+        }
+        return nil
+    }
+
+    private static func bestSameSideCandidate(
+        for desiredRole: DisplayRole,
+        in pool: [ConnectedDisplay],
+        liveRoles: [String: DisplayRole]
+    ) -> ConnectedDisplay? {
+        let sameSide = pool.filter { candidate in
+            guard let candidateRole = liveRoles[candidate.id] else { return false }
+            return isSameSide(candidateRole, desiredRole)
+        }
+        return sameSide.min { a, b in
+            let rankA = liveRoles[a.id]?.rank ?? 0
+            let rankB = liveRoles[b.id]?.rank ?? 0
+            let leA = rankA <= desiredRole.rank
+            let leB = rankB <= desiredRole.rank
+            if leA != leB { return leA }
+            if leA {
+                return rankA > rankB
+            }
+            return rankA < rankB
+        }
+    }
+
+    private static func isSameSide(_ a: DisplayRole, _ b: DisplayRole) -> Bool {
+        switch (a, b) {
+        case (.left, .left), (.right, .right), (.above, .above), (.below, .below):
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func isHorizontalSecondary(_ role: DisplayRole) -> Bool {
+        switch role {
+        case .left, .right: return true
+        case .main, .above, .below: return false
+        }
     }
 
     /// Picks the connected display that contains the largest portion of `windowFrame`, or falls back to the first display.
@@ -254,6 +542,8 @@ final class AccessibilityWindowAdapter: WindowManaging {
     /// Remembers the frontmost external app (not Coffer itself) so menu-bar quick placements act on the window the user was just using.
     private(set) var lastActiveExternalPID: pid_t?
     private var workspaceObserver: NSObjectProtocol?
+    /// Tracks delayed animation/settle tasks per window so an Undo or rapid re-apply cancels older passes for that window without clobbering siblings.
+    private var pendingSettleTasksByWindowID: [String: [Task<Void, Never>]] = [:]
 
     init() {
         if let front = NSWorkspace.shared.frontmostApplication,
@@ -313,7 +603,7 @@ final class AccessibilityWindowAdapter: WindowManaging {
             ]
         }
 
-        return screens.map { screen in
+        let mapped: [ConnectedDisplay] = screens.map { screen in
             let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
             let uuidString: String? = {
                 guard number != 0,
@@ -355,6 +645,7 @@ final class AccessibilityWindowAdapter: WindowManaging {
                 appKitFrame: full
             )
         }
+        return DisplayGeometry.assignRoles(to: mapped)
     }
 
     func enumerateEligibleWindows(bundleIdentifiers: Set<String>? = nil) -> [DiscoveredWindow] {
@@ -381,16 +672,19 @@ final class AccessibilityWindowAdapter: WindowManaging {
             let appElement = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(appElement, Self.axMessagingTimeoutSeconds)
             let axWindows = collectCandidateAXWindows(for: appElement)
-            let onScreenRects = onScreenRectsByPID[app.processIdentifier] ?? []
+            let onScreenEntries = onScreenRectsByPID[app.processIdentifier] ?? []
 
             var appDiscovered: [DiscoveredWindow] = []
+            var claimedCGWindowIDs = Set<CGWindowID>()
             for (index, axWindow) in axWindows.enumerated() {
                 guard let discovered = makeDiscoveredWindow(
                     from: axWindow,
                     index: index,
                     app: app,
                     bundleID: bundleID,
-                    appName: appName
+                    appName: appName,
+                    onScreenEntries: onScreenEntries,
+                    claimedCGWindowIDs: &claimedCGWindowIDs
                 ) else {
                     continue
                 }
@@ -399,13 +693,14 @@ final class AccessibilityWindowAdapter: WindowManaging {
 
             // If CGWindowList reports on-screen windows for this PID, filter out off-screen ghost windows (e.g. Obsidian's hidden 500×500 background window)
             // while ALWAYS keeping genuinely minimized windows (`win.isMinimized`) or windows of a hidden app (`app.isHidden`) so Coffer can unminimize/unhide them into their zone.
-            if !onScreenRects.isEmpty && !app.isHidden {
+            if !onScreenEntries.isEmpty && !app.isHidden {
                 let validWindows = appDiscovered.filter { win in
                     if win.isMinimized {
                         return true
                     }
-                    return onScreenRects.contains { cgRect in
-                        abs(cgRect.minX - win.frame.minX) <= 25 &&
+                    return onScreenEntries.contains { entry in
+                        let cgRect = entry.rect
+                        return abs(cgRect.minX - win.frame.minX) <= 25 &&
                         abs(cgRect.minY - win.frame.minY) <= 25 &&
                         abs(cgRect.width - win.frame.width) <= 25 &&
                         abs(cgRect.height - win.frame.height) <= 25
@@ -443,6 +738,8 @@ final class AccessibilityWindowAdapter: WindowManaging {
             let appElement = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(appElement, Self.axMessagingTimeoutSeconds)
             let axWindows = collectCandidateAXWindows(for: appElement)
+            let onScreenEntries = Self.onScreenWindowBoundsByPID()[pid] ?? []
+            var claimedCGWindowIDs = Set<CGWindowID>()
 
             for (idx, axWin) in axWindows.enumerated() {
                 if let discovered = makeDiscoveredWindow(
@@ -450,7 +747,9 @@ final class AccessibilityWindowAdapter: WindowManaging {
                     index: idx,
                     app: app,
                     bundleID: bundleID,
-                    appName: appName
+                    appName: appName,
+                    onScreenEntries: onScreenEntries,
+                    claimedCGWindowIDs: &claimedCGWindowIDs
                 ) {
                     return discovered
                 }
@@ -480,13 +779,19 @@ final class AccessibilityWindowAdapter: WindowManaging {
         let wasFullScreen = exitNativeFullScreenIfNeeded(matchedAXWindow)
         let needsDelayedAnimationPass = wasMinimized || wasFullScreen
 
+        // Cancel any earlier delayed animation or settle passes for this window so rapid re-apply / Undo never gets overwritten.
+        pendingSettleTasksByWindowID[window.id]?.forEach { $0.cancel() }
+        var scheduledTasks: [Task<Void, Never>] = []
+
         if needsDelayedAnimationPass {
             let delays = wasMinimized ? [0.20, 0.45, 0.75, 1.05] : [0.45, 0.85, 1.25]
             for delay in delays {
-                Task { @MainActor in
+                let task = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    guard !Task.isCancelled else { return }
                     _ = Self.applyFrameCrossDisplaySafe(to: matchedAXWindow, targetFrame: targetFrame, appName: window.appDisplayName, windowID: window.id)
                 }
+                scheduledTasks.append(task)
             }
         }
 
@@ -502,8 +807,9 @@ final class AccessibilityWindowAdapter: WindowManaging {
         // and +180ms for wireless AirPlay / Sidecar virtual framebuffer latency ~30-60ms).
         if !wasFullScreen {
             for delayNs: UInt64 in [75_000_000, 180_000_000] {
-                Task { @MainActor in
+                let task = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: delayNs)
+                    guard !Task.isCancelled else { return }
                     if let current = Self.readAXFrame(of: matchedAXWindow),
                        (abs(current.minX - targetFrame.minX) > 2 ||
                         abs(current.minY - targetFrame.minY) > 2 ||
@@ -512,7 +818,14 @@ final class AccessibilityWindowAdapter: WindowManaging {
                         _ = Self.applyFrameCrossDisplaySafe(to: matchedAXWindow, targetFrame: targetFrame, appName: window.appDisplayName, windowID: window.id)
                     }
                 }
+                scheduledTasks.append(task)
             }
+        }
+
+        if scheduledTasks.isEmpty {
+            pendingSettleTasksByWindowID.removeValue(forKey: window.id)
+        } else {
+            pendingSettleTasksByWindowID[window.id] = scheduledTasks
         }
 
         return outcome
@@ -547,6 +860,8 @@ final class AccessibilityWindowAdapter: WindowManaging {
         let candidateElements = collectCandidateAXWindows(for: appElement)
         guard !candidateElements.isEmpty else { return nil }
 
+        let onScreenEntries = Self.onScreenWindowBoundsByPID()[window.processIdentifier] ?? []
+        var claimedCGWindowIDs = Set<CGWindowID>()
         let eligiblePairs: [(element: AXUIElement, discovered: DiscoveredWindow)] = candidateElements.enumerated().compactMap { index, element in
             guard let discovered = makeDiscoveredWindow(
                 from: element,
@@ -554,7 +869,9 @@ final class AccessibilityWindowAdapter: WindowManaging {
                 processIdentifier: window.processIdentifier,
                 bundleID: window.bundleIdentifier,
                 appName: window.appDisplayName,
-                isFrontmost: window.isFrontmostApp
+                isFrontmost: window.isFrontmostApp,
+                onScreenEntries: onScreenEntries,
+                claimedCGWindowIDs: &claimedCGWindowIDs
             ) else {
                 return nil
             }
@@ -600,12 +917,14 @@ final class AccessibilityWindowAdapter: WindowManaging {
 
     // MARK: - Private AX & CGWindow helpers
 
-    /// Returns on-screen layer-0 window bounds keyed by owner PID so off-screen ghost windows (e.g. Electron background windows) can be ignored.
-    private static func onScreenWindowBoundsByPID() -> [pid_t: [CGRect]] {
+    /// Returns on-screen layer-0 window numbers, bounds, and front-to-back z-order keyed by owner PID
+    /// so off-screen ghost windows can be ignored and windows get a stable `CGWindowID` identity.
+    private static func onScreenWindowBoundsByPID() -> [pid_t: [(windowNumber: CGWindowID, rect: CGRect, zOrder: Int)]] {
         guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return [:]
         }
-        var result: [pid_t: [CGRect]] = [:]
+        var result: [pid_t: [(windowNumber: CGWindowID, rect: CGRect, zOrder: Int)]] = [:]
+        var nextZOrder = 0
         for entry in infoList {
             guard let layer = entry[kCGWindowLayer as String] as? Int,
                   layer == 0,
@@ -613,11 +932,13 @@ final class AccessibilityWindowAdapter: WindowManaging {
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary else {
                 continue
             }
+            let windowNumber = (entry[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0
             var rect = CGRect.zero
             if CGRectMakeWithDictionaryRepresentation(boundsDict, &rect),
                rect.width >= minimumControllableWindowWidth,
                rect.height >= minimumControllableWindowHeight {
-                result[pid, default: []].append(rect)
+                result[pid, default: []].append((windowNumber: windowNumber, rect: rect, zOrder: nextZOrder))
+                nextZOrder += 1
             }
         }
         return result
@@ -745,10 +1066,10 @@ final class AccessibilityWindowAdapter: WindowManaging {
         }
 
         if var actualFrame = readAXFrame(of: axWindow) {
-            // Some apps (Electron, terminals) apply the size a beat after the call returns. Read again before
-            // reporting, because the coordinator sizes the neighbouring zones from this frame.
+            // Some apps (Electron, terminals) apply the size a beat after the call returns. Pump the run loop briefly
+            // before reporting, because the coordinator sizes the neighbouring zones from this frame.
             if abs(actualFrame.width - targetFrame.width) > 2 || abs(actualFrame.height - targetFrame.height) > 2 {
-                Thread.sleep(forTimeInterval: 0.06)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.06))
                 actualFrame = readAXFrame(of: axWindow) ?? actualFrame
             }
             return .moved(
@@ -807,7 +1128,9 @@ final class AccessibilityWindowAdapter: WindowManaging {
         index: Int,
         app: NSRunningApplication,
         bundleID: String,
-        appName: String
+        appName: String,
+        onScreenEntries: [(windowNumber: CGWindowID, rect: CGRect, zOrder: Int)],
+        claimedCGWindowIDs: inout Set<CGWindowID>
     ) -> DiscoveredWindow? {
         let isFront = (app.processIdentifier == lastActiveExternalPID) || app.isActive
         return makeDiscoveredWindow(
@@ -816,7 +1139,9 @@ final class AccessibilityWindowAdapter: WindowManaging {
             processIdentifier: app.processIdentifier,
             bundleID: bundleID,
             appName: appName,
-            isFrontmost: isFront
+            isFrontmost: isFront,
+            onScreenEntries: onScreenEntries,
+            claimedCGWindowIDs: &claimedCGWindowIDs
         )
     }
 
@@ -826,7 +1151,9 @@ final class AccessibilityWindowAdapter: WindowManaging {
         processIdentifier: pid_t,
         bundleID: String,
         appName: String,
-        isFrontmost: Bool
+        isFrontmost: Bool,
+        onScreenEntries: [(windowNumber: CGWindowID, rect: CGRect, zOrder: Int)],
+        claimedCGWindowIDs: inout Set<CGWindowID>
     ) -> DiscoveredWindow? {
         var isMinimized = false
         var minimizedRef: CFTypeRef?
@@ -895,7 +1222,30 @@ final class AccessibilityWindowAdapter: WindowManaging {
         }()
 
         let frame = CGRect(origin: point, size: size)
-        let id = "\(processIdentifier)-\(index)-\(Int(size.width))x\(Int(size.height))"
+        let matchedEntry: (windowNumber: CGWindowID, rect: CGRect, zOrder: Int)? = {
+            guard !isMinimized else { return nil }
+            let candidates = onScreenEntries.filter { entry in
+                entry.windowNumber != 0 &&
+                !claimedCGWindowIDs.contains(entry.windowNumber) &&
+                abs(entry.rect.minX - frame.minX) <= 25 &&
+                abs(entry.rect.minY - frame.minY) <= 25 &&
+                abs(entry.rect.width - frame.width) <= 25 &&
+                abs(entry.rect.height - frame.height) <= 25
+            }
+            let closest = candidates.min { a, b in
+                let distA = hypot(a.rect.minX - frame.minX, a.rect.minY - frame.minY)
+                let distB = hypot(b.rect.minX - frame.minX, b.rect.minY - frame.minY)
+                if abs(distA - distB) > 2 {
+                    return distA < distB
+                }
+                return a.zOrder < b.zOrder
+            }
+            if let closest {
+                claimedCGWindowIDs.insert(closest.windowNumber)
+            }
+            return closest
+        }()
+        let id = matchedEntry.map { "\(processIdentifier)-cg-\($0.windowNumber)" } ?? "\(processIdentifier)-idx-\(index)"
         let sizeSummary = "\(Int(size.width))×\(Int(size.height))" + (isMinimized ? ", Minimized" : "")
         let label = titleString.map { "\($0) (\(sizeSummary))" } ?? "Window \(index + 1) (\(sizeSummary))"
 
@@ -908,7 +1258,8 @@ final class AccessibilityWindowAdapter: WindowManaging {
             windowTitle: titleString ?? "",
             frame: frame,
             isFrontmostApp: isFrontmost,
-            isMinimized: isMinimized
+            isMinimized: isMinimized,
+            zOrderIndex: matchedEntry?.zOrder
         )
     }
 }

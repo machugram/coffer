@@ -105,12 +105,11 @@ private struct PhysicalScreenZonePreviewView: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(layout.zones) { zone in
                         let assignedApp = ZonePartitionEngine.assignedApp(forZone: zone.id, in: layout)
-                        let rect = CGRect(
-                            x: CGFloat(zone.rect.x) * usableSize.width,
-                            y: CGFloat(zone.rect.y) * usableSize.height,
-                            width: CGFloat(zone.rect.width) * usableSize.width,
-                            height: CGFloat(zone.rect.height) * usableSize.height
-                        ).insetBy(dx: 8, dy: 8)
+                        let rect = DisplayGeometry.screenRect(
+                            for: zone.rect,
+                            in: CGRect(origin: .zero, size: usableSize),
+                            gapPoints: layout.effectiveWindowGapPoints
+                        )
 
                         ZStack {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)

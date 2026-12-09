@@ -254,9 +254,14 @@ final class CofferConfigStore {
 
     // MARK: - Standalone export / import (schema ready in Phase 1)
 
-    func encodeExportedLayout(_ layout: SavedLayout, exportedAt: Date = Date()) throws -> Data {
+    func encodeExportedLayout(
+        _ layout: SavedLayout,
+        connectedDisplays: [ConnectedDisplay] = [],
+        exportedAt: Date = Date()
+    ) throws -> Data {
         try LayoutValidator.validate(layout)
-        let doc = ExportedLayoutDocument(exportedAt: exportedAt, layout: layout)
+        let portable = layout.sanitizedForExport(enrichingRolesFrom: connectedDisplays)
+        let doc = PortableLayoutDocument(from: portable)
         return try Self.makeEncoder().encode(doc)
     }
 
@@ -276,8 +281,11 @@ final class CofferConfigStore {
                 throw LayoutValidationError.unsupportedSchemaVersion(wrapped.schemaVersion)
             }
             importedLayout = wrapped.layout
+        } else if let rawSaved = try? decoder.decode(SavedLayout.self, from: migrated) {
+            importedLayout = rawSaved
         } else {
-            importedLayout = try decoder.decode(SavedLayout.self, from: migrated)
+            let portable = try decoder.decode(PortableLayoutDocument.self, from: migrated)
+            importedLayout = portable.toSavedLayout(id: newID, now: now)
         }
 
         var candidate = importedLayout
@@ -288,8 +296,38 @@ final class CofferConfigStore {
         candidate.createdAt = now
         candidate.updatedAt = now
 
-        if current.layouts.contains(where: { $0.name.caseInsensitiveCompare(candidate.name) == .orderedSame }) {
-            throw ConfigStoreError.invalidImportNameCollision(candidate.name)
+        let trimmedName = candidate.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            candidate.name = trimmedName
+        }
+
+        if current.layouts.contains(where: {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(trimmedName) == .orderedSame
+        }) {
+            throw ConfigStoreError.invalidImportNameCollision(trimmedName.isEmpty ? candidate.name : trimmedName)
+        }
+
+        if let shortcut = candidate.shortcut {
+            let existingBindings: [(owner: String, chord: String)] = [
+                ("Toggle Editor", current.config.shortcuts.toggleEditor.chord),
+                ("Undo", current.config.shortcuts.resolvedUndoChord),
+                ("Screen Blocking", current.config.shortcuts.resolvedScreenBlockChord),
+            ]
+            + QuickPlacement.allCases.map { ("Snap \($0.shortLabel)", $0.chord) }
+            + current.layouts.compactMap { existing in
+                existing.shortcut.map { (existing.name, $0.chord) }
+            }
+
+            if ShortcutValidator.validate(
+                chord: shortcut.chord,
+                ownerName: candidate.name,
+                existingBindings: existingBindings,
+                ignoreMatchingOwnerName: false
+            ) != nil {
+                candidate.shortcut = nil
+            } else {
+                candidate.shortcut = KeyboardShortcutBinding(chord: ShortcutValidator.normalize(shortcut.chord))
+            }
         }
 
         return try saveLayout(candidate, in: current)
@@ -334,7 +372,7 @@ final class CofferConfigStore {
             try LayoutValidator.validate(layout)
 
             guard seenIDs.insert(layout.id).inserted else {
-                throw LayoutValidationError.duplicateZoneID(layout.id)
+                throw LayoutValidationError.duplicateLayoutID(layout.id)
             }
             let lowerName = layout.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard seenNames.insert(lowerName).inserted else {

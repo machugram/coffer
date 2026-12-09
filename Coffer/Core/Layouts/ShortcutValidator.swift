@@ -65,10 +65,38 @@ enum ShortcutValidator {
         return (sortedMods + keys).joined(separator: "+")
     }
 
+    /// Formats a dotfiles chord (e.g. `opt+cmd+1`, `ctrl+opt+left`) as native macOS keycap glyphs (`⌥⌘1`, `⌃⌥←`).
+    static func displaySymbolString(for rawChord: String) -> String {
+        let normalized = normalize(rawChord)
+        guard !normalized.isEmpty else { return "" }
+        let tokens = normalized.split(separator: "+").map(String.init)
+        return tokens.map { token in
+            switch token {
+            case "ctrl": return "⌃"
+            case "opt": return "⌥"
+            case "shift": return "⇧"
+            case "cmd": return "⌘"
+            case "left": return "←"
+            case "right": return "→"
+            case "up": return "↑"
+            case "down": return "↓"
+            case "return", "enter": return "↩"
+            case "space": return "Space"
+            case "tab": return "⇥"
+            case "esc", "escape": return "⎋"
+            case "delete", "backspace": return "⌫"
+            case "minus": return "-"
+            case "equal": return "="
+            default: return token.uppercased()
+            }
+        }.joined()
+    }
+
     static func validate(
         chord rawChord: String,
         ownerName: String,
-        existingBindings: [(owner: String, chord: String)] = []
+        existingBindings: [(owner: String, chord: String)] = [],
+        ignoreMatchingOwnerName: Bool = true
     ) -> ShortcutValidationProblem? {
         let trimmed = rawChord.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -93,7 +121,7 @@ enum ShortcutValidator {
             return .reservedSystemShortcut(normalized, reason: reason)
         }
 
-        for binding in existingBindings where binding.owner != ownerName {
+        for binding in existingBindings where !(ignoreMatchingOwnerName && binding.owner == ownerName) {
             if normalize(binding.chord) == normalized {
                 return .duplicateShortcut(normalized, existingOwner: binding.owner)
             }

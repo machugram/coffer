@@ -2,9 +2,9 @@
 """
 coffer-mcp — Window-manager MCP server for Coffer.
 
-Licensed under MIT (see LICENSE). Five tools: inspect the desk, check a layout,
-save one, start a Focus mode, and undo. Tether, stage, AirPlay, titled window
-lists, and one-call placement live in scripts/coffer-mcp-agent.
+Licensed under MIT (see LICENSE). Four tools: inspect the desk, check a layout,
+save one, and undo. Tether, stage, AirPlay, titled window lists, and one-call
+placement live in scripts/coffer-mcp-agent.
 """
 
 import json
@@ -26,7 +26,7 @@ KNOWN_MIN_WIDTHS = {
 }
 
 INSTRUCTIONS = (
-    "Coffer window manager. Save a layout, undo the last placement, turn on Focus, or read a saved layout. "
+    "Coffer window manager. Save a layout, undo the last placement, or read a saved layout. "
     "Live window titles and placing apps by name are on the agent server: list the windows, then place them."
 )
 
@@ -35,16 +35,6 @@ TOOLS = [
         "name": "coffer_restore_checkpoint",
         "description": "Undo the last placement and clear screen shields.",
         "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "coffer_focus_session",
-        "description": "Turn on Focus: work, deep-work, dnd, personal, or evening.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "mode": {"type": "string", "default": "work"},
-            },
-        },
     },
     {
         "name": "coffer_snapshot_and_codify",
@@ -242,12 +232,6 @@ def handle_tool_call(name: str, args: dict) -> dict:
             "issues": issues,
         }
         return {"content": [{"type": "text", "text": json.dumps(result, indent=2)}]}
-
-    if name == "coffer_focus_session":
-        mode = args.get("mode", "work")
-        q = coffer_query({"mode": mode})
-        ok, message = send_command(f"coffer://focus?{q}")
-        return _outcome(ok, message, f"Activated Coffer Focus Mode '{mode}'.", f"Coffer could not activate Focus Mode '{mode}'.")
 
     if name == "coffer_snapshot_and_codify":
         snap_name = args.get("name", "Agent Snapshot")

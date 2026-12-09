@@ -182,4 +182,228 @@ final class LayoutValidationAndStoreTests: XCTestCase {
         XCTAssertEqual(snapshot.layouts.map(\.id), ["orig", "imported"])
         XCTAssertEqual(snapshot.layouts.map(\.name), ["Writer", "Writer Imported"])
     }
+
+    func testDisplayRoleCodableRoundTripAndLegacyDecode() throws {
+        let encoder = CofferConfigStore.makeEncoder()
+        let decoder = CofferConfigStore.makeDecoder()
+
+        let roles: [(DisplayRole, String)] = [
+            (.main, "\"main\""),
+            (.left(1), "\"left\""),
+            (.left(2), "\"left-2\""),
+            (.right(1), "\"right\""),
+            (.above(1), "\"above\""),
+            (.below(2), "\"below-2\""),
+        ]
+        for (role, expectedJSON) in roles {
+            let encoded = try String(data: encoder.encode(role), encoding: .utf8)
+            XCTAssertEqual(encoded, expectedJSON)
+            let decoded = try decoder.decode(DisplayRole.self, from: Data(expectedJSON.utf8))
+            XCTAssertEqual(decoded, role)
+        }
+
+        XCTAssertEqual(try decoder.decode(DisplayRole.self, from: Data("\"left-1\"".utf8)), .left(1))
+
+        // Legacy DisplayReference JSON without "role" decodes cleanly with role == nil.
+        let legacyJSON = """
+        {
+          "displayUUID": "legacy-uuid",
+          "localizedName": "Studio Display",
+          "pixelHeight": 2880,
+          "pixelWidth": 5120,
+          "scaleFactor": 2
+        }
+        """
+        let legacyRef = try decoder.decode(DisplayReference.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(legacyRef.displayUUID, "legacy-uuid")
+        XCTAssertNil(legacyRef.role)
+    }
+
+    func testExportStripsRememberedFallbackAndEnrichesMissingRoles() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let mainDisplay = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "alice-main-uuid",
+                localizedName: "Built-in Retina Display",
+                pixelWidth: 3024,
+                pixelHeight: 1964,
+                scaleFactor: 2.0
+            ),
+            usableFrame: CGRect(x: 0, y: 25, width: 1512, height: 957),
+            fullFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        )
+        let rightDisplay = ConnectedDisplay(
+            reference: DisplayReference(
+                displayUUID: "alice-right-uuid",
+                localizedName: "Dell U2723QE",
+                pixelWidth: 3840,
+                pixelHeight: 2160,
+                scaleFactor: 2.0
+            ),
+            usableFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1055),
+            fullFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        )
+
+        var layout = SavedLayout.starterTwoColumn(id: "shared", name: "Shared Desk", display: rightDisplay.reference)
+        layout.setTargetDisplay(mainDisplay.reference, for: .regular)
+        layout.setTargetDisplay(rightDisplay.reference, for: .work)
+        layout.setRememberedFallback(mainDisplay.reference, for: .work)
+        layout.secondaryScreenSlices = [
+            DisplayScreenSlice(
+                display: mainDisplay.reference,
+                zones: SavedLayout.starterTwoColumn().zones,
+                assignments: []
+            ),
+        ]
+
+        let exportedData = try store.encodeExportedLayout(layout, connectedDisplays: [rightDisplay, mainDisplay])
+        let rawExported = try XCTUnwrap(String(data: exportedData, encoding: .utf8))
+        XCTAssertFalse(rawExported.contains("displayUUID"))
+        XCTAssertFalse(rawExported.contains("rememberedDisplayFallback"))
+        XCTAssertFalse(rawExported.contains("exportedAt"))
+        XCTAssertFalse(rawExported.contains("pixelWidth"))
+        XCTAssertFalse(rawExported.contains("schemaVersion"))
+
+        let decodedDoc = try CofferConfigStore.makeDecoder().decode(PortableLayoutDocument.self, from: exportedData)
+        XCTAssertEqual(decodedDoc.display, .right(1))
+        XCTAssertEqual(decodedDoc.setupDisplays, PortableSetupDisplays(regular: .main, work: .right(1)))
+        XCTAssertEqual(decodedDoc.extraDisplays?.first?.display, .main)
+
+        var snapshot = try store.loadOrBootstrap(seedStarterLayouts: false)
+        snapshot = try store.importExportedLayout(
+            from: exportedData,
+            overrideName: "Shared Desk Imported",
+            newID: "shared-imported",
+            in: snapshot
+        )
+        let imported = try XCTUnwrap(snapshot.layouts.first(where: { $0.id == "shared-imported" }))
+        XCTAssertEqual(imported.targetDisplay.role, .right(1))
+        XCTAssertEqual(imported.setupDisplays?.regularDisplay?.role, .main)
+        XCTAssertEqual(imported.setupDisplays?.workDisplay?.role, .right(1))
+        XCTAssertNil(imported.rememberedDisplayFallback)
+        XCTAssertNil(imported.setupDisplays?.regularRememberedFallback)
+        XCTAssertNil(imported.setupDisplays?.workRememberedFallback)
+        XCTAssertEqual(imported.secondaryScreenSlices?.first?.display.role, .main)
+    }
+
+    func testImportStripsConflictingShortcutAndTrimsWhitespaceCollision() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        var snapshot = try store.loadOrBootstrap(seedStarterLayouts: false)
+
+        var existing = SavedLayout.starterTwoColumn(id: "coding", name: "Coding")
+        existing.shortcut = KeyboardShortcutBinding(chord: "opt+cmd+1")
+        snapshot = try store.saveLayout(existing, in: snapshot)
+
+        var incoming = SavedLayout.starterTwoColumn(id: "other", name: "  Coding  ")
+        incoming.shortcut = KeyboardShortcutBinding(chord: "opt+cmd+1")
+        let data = try store.encodeExportedLayout(incoming)
+
+        // Trimmed name collides with "Coding".
+        XCTAssertThrowsError(
+            try store.importExportedLayout(from: data, newID: "imported-other", in: snapshot)
+        ) { error in
+            XCTAssertEqual(error as? ConfigStoreError, .invalidImportNameCollision("Coding"))
+        }
+
+        // Conflicting shortcut is stripped on import.
+        snapshot = try store.importExportedLayout(
+            from: data,
+            overrideName: "Coding Copy",
+            newID: "imported-other",
+            in: snapshot
+        )
+        let imported = try XCTUnwrap(snapshot.layouts.first(where: { $0.id == "imported-other" }))
+        XCTAssertNil(imported.shortcut)
+    }
+
+    func testDuplicateLayoutIDOnDiskThrowsDuplicateLayoutIDError() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        var snapshot = try store.loadOrBootstrap(seedStarterLayouts: false)
+        snapshot = try store.saveLayout(.starterTwoColumn(id: "dup-id", name: "First"), in: snapshot)
+
+        let second = SavedLayout.starterTwoColumn(id: "dup-id", name: "Second")
+        let data = try CofferConfigStore.makeEncoder().encode(second)
+        try data.write(to: store.layoutsDirectoryURL.appendingPathComponent("second.json"), options: [.atomic])
+
+        XCTAssertThrowsError(try store.forceReloadFromDisk()) { error in
+            XCTAssertEqual(error as? LayoutValidationError, .duplicateLayoutID("dup-id"))
+        }
+    }
+
+    func testCleanPortableFormatHandWrittenImportAndLegacyCompatibility() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        var snapshot = try store.loadOrBootstrap(seedStarterLayouts: false)
+
+        // 1. Minimal hand-written clean .coffer.json snippet imports cleanly.
+        let cleanJSON = Data("""
+        {
+          "name": "Dev Desk",
+          "display": "main",
+          "shortcut": "opt+cmd+2",
+          "gap": 6,
+          "zones": [
+            {
+              "label": "Left",
+              "rect": [0, 0, 0.6, 1.0],
+              "app": "Visual Studio Code",
+              "bundleId": "com.microsoft.VSCode",
+              "windowTitle": "door",
+              "open": "~/Documents/door"
+            },
+            {
+              "label": "Right",
+              "rect": [0.6, 0, 0.4, 1.0],
+              "app": "Safari",
+              "bundleId": "com.apple.Safari",
+              "blocked": true
+            }
+          ]
+        }
+        """.utf8)
+
+        snapshot = try store.importExportedLayout(from: cleanJSON, newID: "clean-desk", in: snapshot)
+        let importedClean = try XCTUnwrap(snapshot.layouts.first(where: { $0.id == "clean-desk" }))
+        try LayoutValidator.validate(importedClean)
+        XCTAssertEqual(importedClean.name, "Dev Desk")
+        XCTAssertEqual(importedClean.targetDisplay.role, .main)
+        XCTAssertEqual(importedClean.shortcut?.chord, "opt+cmd+2")
+        XCTAssertEqual(importedClean.windowGapPoints, 6)
+        XCTAssertEqual(importedClean.zones.count, 2)
+        XCTAssertEqual(importedClean.zones[0].label, "Left")
+        XCTAssertEqual(importedClean.zones[1].isScreenBlocked, true)
+        XCTAssertEqual(importedClean.assignments.count, 2)
+        XCTAssertEqual(importedClean.assignments[0].app.bundleIdentifier, "com.microsoft.VSCode")
+        XCTAssertEqual(importedClean.assignments[0].windowTitleHint, "door")
+        XCTAssertEqual(importedClean.assignments[0].launchTarget, "~/Documents/door")
+
+        // 2. Legacy ExportedLayoutDocument with nested {"chord": "..."} shortcut still imports cleanly.
+        var legacyInner = SavedLayout.starterTwoColumn(id: "old-id", name: "Legacy Desk")
+        legacyInner.shortcut = KeyboardShortcutBinding(chord: "opt+cmd+3")
+        let legacyDoc = ExportedLayoutDocument(exportedAt: Date(), layout: legacyInner)
+        let legacyData = try CofferConfigStore.makeEncoder().encode(legacyDoc)
+        // Confirm nested object shortcut format also decodes even when hand-constructed.
+        let legacyString = try XCTUnwrap(String(data: legacyData, encoding: .utf8))
+        let legacyWithNestedChord = legacyString.replacingOccurrences(
+            of: "\"shortcut\" : \"opt+cmd+3\"",
+            with: "\"shortcut\" : { \"chord\" : \"opt+cmd+3\" }"
+        )
+        snapshot = try store.importExportedLayout(
+            from: Data(legacyWithNestedChord.utf8),
+            newID: "legacy-imported",
+            in: snapshot
+        )
+        let importedLegacy = try XCTUnwrap(snapshot.layouts.first(where: { $0.id == "legacy-imported" }))
+        XCTAssertEqual(importedLegacy.name, "Legacy Desk")
+        XCTAssertEqual(importedLegacy.shortcut?.chord, "opt+cmd+3")
+
+        // 3. KeyboardShortcutBinding encodes as a plain JSON string and decodes both forms.
+        let encoder = CofferConfigStore.makeEncoder()
+        let decoder = CofferConfigStore.makeDecoder()
+        let encodedShortcut = try String(data: encoder.encode(KeyboardShortcutBinding(chord: "opt+cmd+d")), encoding: .utf8)
+        XCTAssertEqual(encodedShortcut, "\"opt+cmd+d\"")
+        XCTAssertEqual(try decoder.decode(KeyboardShortcutBinding.self, from: Data("\"opt+cmd+d\"".utf8)).chord, "opt+cmd+d")
+        XCTAssertEqual(try decoder.decode(KeyboardShortcutBinding.self, from: Data("{\"chord\":\"opt+cmd+d\"}".utf8)).chord, "opt+cmd+d")
+    }
 }

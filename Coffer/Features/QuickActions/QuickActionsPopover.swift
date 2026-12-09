@@ -1,8 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// Compact menu bar. Until onboarding is finished, this shows the tool screens.
-/// Done replaces them with the workspace list, snap row, and tool buttons.
+func workspaceModeAccentColor(_ colorName: String?) -> Color {
+    switch colorName {
+    case "blue": return .blue
+    case "purple": return .purple
+    case "green": return .green
+    case "orange": return .orange
+    case "pink": return .pink
+    case "teal": return .teal
+    default: return .accentColor
+    }
+}
+
+/// Compact menu bar. Until onboarding is finished, this shows a short setup CTA.
+/// After that: pick a workspace and apply; design work lives in the editor.
 struct QuickActionsPopover: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -11,7 +23,7 @@ struct QuickActionsPopover: View {
         if appState.library.config.preferences.hasCompletedGuidedOnboarding {
             menuBar
         } else {
-            MenuBarOnboarding()
+            MenuBarGetStarted()
         }
     }
 
@@ -20,6 +32,10 @@ struct QuickActionsPopover: View {
             headerBar
 
             Divider()
+
+            if let update = appState.availableUpdate {
+                updateBanner(update)
+            }
 
             layoutsSection
 
@@ -77,8 +93,6 @@ struct QuickActionsPopover: View {
                 .buttonStyle(.plain)
             }
 
-            AgentDeskCommandCard()
-
             if let diag = appState.configDiagnosticMessage {
                 Text(diag)
                     .font(.system(size: 10))
@@ -98,6 +112,57 @@ struct QuickActionsPopover: View {
         }
     }
 
+    private func updateBanner(_ update: AvailableReleaseUpdate) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                appState.openAvailableUpdateReleasePage()
+                dismiss()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.accentColor)
+                    Text("Update available · \(update.displayTag)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("Get")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Download \(update.displayTag) from GitHub Releases")
+
+            Button {
+                appState.dismissAvailableUpdate()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss \(update.displayTag) until next release")
+            .accessibilityLabel("Dismiss update notification")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.accentColor.opacity(0.11))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.75)
+        )
+    }
+
     private var headerBar: some View {
         HStack(spacing: 6) {
             Circle()
@@ -108,111 +173,246 @@ struct QuickActionsPopover: View {
                 .font(.subheadline.weight(.semibold))
 
             Spacer()
-
-            Picker(
-                "Setup",
-                selection: Binding(
-                    get: { appState.activeSetupProfile },
-                    set: { appState.setActiveSetupProfile($0) }
-                )
-            ) {
-                ForEach(SetupProfile.allCases) { profile in
-                    Text(profile.shortTitle).tag(profile)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 106)
         }
     }
 
     private var layoutsSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
+        let allDisplaysPlan = appState.allDisplaysPlan()
+        let hasMultipleDisplays = appState.connectedDisplaysList.count > 1
+        let countsByDisplayID = eligibleDisplayWorkspaceCounts()
+
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
                 Text("WORKSPACES")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
+                if let focusSummary = appState.activeFocusFilterSummary {
+                    Label(focusSummary, systemImage: "moon.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.purple)
+                        .lineLimit(1)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.purple.opacity(0.14)))
+                        .help("Synced with active macOS Focus Filter")
+                }
                 Spacer()
-                if appState.connectedDisplaysList.count > 1 {
-                    Button("Span All") {
-                        appState.applyAllScreensForActiveSetup()
-                        dismiss()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    Text("·")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                if hasMultipleDisplays && !allDisplaysPlan.isReadyForMultiDisplay {
+                    Label("All Displays", systemImage: "display.2")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .opacity(0.65)
+                        .help(allDisplaysPlan.helpTooltip)
                 }
-                Button("Search…") {
-                    appState.isShowingQuickPickerSheet = true
-                    openEditor()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 10))
-                .foregroundStyle(Color.accentColor)
             }
 
-            ForEach(appState.layouts) { layout in
-                let targetScreen = layout.resolvedTargetDisplay(for: appState.activeSetupProfile)
-                let isRecommended = (appState.recommendedLayout()?.id == layout.id)
-                HStack(spacing: 6) {
-                    Button {
-                        appState.selectLayout(id: layout.id)
-                        openEditor()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(layout.name)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                if isRecommended {
-                                    Circle()
-                                        .fill(Color.green)
-                                        .frame(width: 5, height: 5)
-                                        .help("Recommended for current Focus / Time")
-                                }
-                            }
-                            Text("\(targetScreen.localizedName) · \(layout.zones.count)z")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+            if !appState.workspaceModes.isEmpty {
+                workspaceModeSwitcherBar
+            }
+
+            if hasMultipleDisplays && allDisplaysPlan.isReadyForMultiDisplay && !appState.visibleLayouts.isEmpty {
+                let badgeText = allDisplaysPlan.coveredDisplayCount < allDisplaysPlan.connectedDisplays.count
+                    ? "\(allDisplaysPlan.coveredDisplayCount)/\(allDisplaysPlan.connectedDisplays.count)"
+                    : "\(allDisplaysPlan.coveredDisplayCount) screens"
+
+                Button {
+                    appState.applyAllScreensForActiveSetup()
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "display.2")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                            Text("Apply All Displays")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text(badgeText)
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.accentColor.opacity(0.16)))
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
 
-                    Button {
-                        appState.selectLayout(id: layout.id, forceDiscardUnsaved: true)
-                        appState.beginApplyPreflight(for: layout)
-                        openEditor()
-                    } label: {
-                        Image(systemName: "checklist")
-                            .font(.system(size: 11))
+                        Text(allDisplaysPlan.singleLineMappingSummary)
+                            .font(.system(size: 10))
                             .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
-                    .buttonStyle(.plain)
-                    .help("Preflight & review before applying")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.11))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.75)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(appState.isLaunchingApps)
+                .help(allDisplaysPlan.helpTooltip)
+            }
 
-                    Button("Apply") {
-                        appState.selectLayout(id: layout.id, forceDiscardUnsaved: true)
-                        appState.applyLayoutImmediately(layout)
-                        dismiss()
+            if appState.layouts.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No workspaces yet")
+                        .font(.caption.weight(.semibold))
+                    Text("Capture this screen or open the editor to design one.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("Capture") {
+                            appState.captureCurrentScreenIntoDraft()
+                            openEditor()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        Button("Open Editor") {
+                            openEditor()
+                        }
+                        .controlSize(.mini)
                     }
-                    .controlSize(.mini)
-                    .buttonStyle(.borderedProminent)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color.primary.opacity(0.045))
                 )
+            } else if appState.visibleLayouts.isEmpty, let activeMode = appState.activeWorkspaceMode {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No workspaces in '\(activeMode.name)' yet")
+                        .font(.caption.weight(.semibold))
+                    Text("Assign one in Editor → Workspace Settings, or create a new one.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("Show All") {
+                            appState.setActiveWorkspaceMode(nil)
+                        }
+                        .controlSize(.mini)
+                        Button("Open Editor") {
+                            openEditor()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.045))
+                )
+            } else {
+                ScrollView(.vertical, showsIndicators: appState.visibleLayouts.count > 4) {
+                    VStack(spacing: 4) {
+                        ForEach(appState.visibleLayouts) { layout in
+                            let hasAssignedApps = !layout.assignments.isEmpty || (layout.secondaryScreenSlices?.contains(where: { !$0.assignments.isEmpty }) ?? false)
+                            let resolvedDisplayID = appState.resolvedDisplayForLayout(layout)?.id
+                            let hasCompetingDisplayWorkspace = (resolvedDisplayID.flatMap { countsByDisplayID[$0] } ?? 0) > 1
+                            WorkspacePopoverRow(
+                                layout: layout,
+                                activeProfile: appState.activeSetupProfile,
+                                connectedDisplays: appState.connectedDisplaysList,
+                                modeBadge: appState.activeWorkspaceModeID == nil ? appState.mode(for: layout) : nil,
+                                isRecommended: appState.recommendedLayout()?.id == layout.id,
+                                isLaunching: appState.isLaunchingApps && appState.selectedLayoutID == layout.id,
+                                showsPinDefaultControl: hasMultipleDisplays && hasAssignedApps,
+                                isPinnedDefault: appState.isPinnedAllDisplaysDefault(layout),
+                                hasCompetingDisplayWorkspace: hasCompetingDisplayWorkspace,
+                                onApply: {
+                                    let report = appState.applyOrReviewLayout(layout, presentEditorForReview: true)
+                                    if report != nil || appState.activePreflightPlan != nil {
+                                        dismiss()
+                                    }
+                                },
+                                onTogglePinDefault: {
+                                    appState.togglePinnedAllDisplaysDefault(for: layout)
+                                },
+                                onEdit: {
+                                    appState.selectLayout(id: layout.id)
+                                    openEditor()
+                                }
+                            )
+                        }
+                    }
+                }
+                .frame(maxHeight: appState.visibleLayouts.count > 4 ? 228 : nil)
             }
         }
+    }
+
+    private var workspaceModeSwitcherBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                modePill(title: "All", color: nil, isSelected: appState.activeWorkspaceModeID == nil) {
+                    appState.setActiveWorkspaceMode(nil)
+                }
+                ForEach(appState.workspaceModes) { mode in
+                    modePill(
+                        title: mode.name,
+                        color: workspaceModeAccentColor(mode.colorName),
+                        isSelected: appState.activeWorkspaceModeID == mode.id
+                    ) {
+                        appState.setActiveWorkspaceMode(mode.id)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 2)
+    }
+
+    private func modePill(
+        title: String,
+        color: Color?,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let color {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 6, height: 6)
+                }
+                Text(title)
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isSelected ? (color ?? Color.accentColor).opacity(0.16) : Color.primary.opacity(0.045))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isSelected ? (color ?? Color.accentColor).opacity(0.45) : Color.clear, lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func eligibleDisplayWorkspaceCounts() -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for layout in appState.visibleLayouts {
+            let hasAssignedApps = !layout.assignments.isEmpty || (layout.secondaryScreenSlices?.contains(where: { !$0.assignments.isEmpty }) ?? false)
+            guard hasAssignedApps, let resolved = appState.resolvedDisplayForLayout(layout) else { continue }
+            counts[resolved.id, default: 0] += 1
+        }
+        return counts
     }
 
     private var quickSnapStrip: some View {
@@ -232,53 +432,6 @@ struct QuickActionsPopover: View {
 
     private var footerActionsRow: some View {
         HStack(spacing: 5) {
-            Button {
-                appState.toggleScreenBlocking()
-            } label: {
-                Image(systemName: appState.isScreenBlockingActive ? "eye.fill" : "eye.slash")
-                    .font(.system(size: 11))
-                    .frame(width: 26, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(appState.isScreenBlockingActive ? Color.orange.opacity(0.20) : Color.primary.opacity(0.05))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help(appState.isScreenBlockingActive ? "Unblock Screen" : "Block Screen")
-            .accessibilityLabel(appState.isScreenBlockingActive ? "Unblock Screen" : "Block Screen")
-
-            Button {
-                appState.captureCurrentScreenIntoDraft()
-                openEditor()
-            } label: {
-                Image(systemName: "camera.viewfinder")
-                    .font(.system(size: 11))
-                    .frame(width: 26, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Capture current screen into draft")
-            .accessibilityLabel("Capture current screen")
-
-            Button {
-                appState.rotateActiveLayoutAndApply()
-                dismiss()
-            } label: {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 11))
-                    .frame(width: 26, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Rotate apps clockwise across zones and apply")
-            .accessibilityLabel("Rotate apps across zones")
-
             Button {
                 openEditor()
             } label: {
@@ -303,21 +456,82 @@ struct QuickActionsPopover: View {
             .buttonStyle(.plain)
             .keyboardShortcut("d", modifiers: [.option, .command])
 
-            Button {
-                NSApp.terminate(nil)
+            Menu {
+                Button {
+                    appState.captureCurrentScreenIntoDraft()
+                    openEditor()
+                } label: {
+                    Label("Capture Screen", systemImage: "camera.viewfinder")
+                }
+
+                Button {
+                    appState.toggleScreenBlocking()
+                } label: {
+                    Label(
+                        appState.isScreenBlockingActive ? "Unblock Screen" : "Block Screen",
+                        systemImage: appState.isScreenBlockingActive ? "eye.fill" : "eye.slash"
+                    )
+                }
+
+                Button {
+                    appState.rotateActiveLayoutAndApply()
+                    dismiss()
+                } label: {
+                    Label("Rotate Apps", systemImage: "arrow.triangle.2.circlepath")
+                }
+
+                Button {
+                    appState.isShowingQuickPickerSheet = true
+                    openEditor()
+                } label: {
+                    Label("Search Workspaces…", systemImage: "magnifyingglass")
+                }
+
+                Divider()
+
+                Button {
+                    openEditor()
+                    appState.openGuidedSetup()
+                } label: {
+                    Label("Guided Setup…", systemImage: "sparkles")
+                }
+
+                #if COFFER_AGENT
+                AgentDeskCopyButton()
+                #endif
+
+                Button {
+                    Task {
+                        await appState.checkForUpdates(userInitiated: true)
+                    }
+                } label: {
+                    Label(
+                        appState.isCheckingForUpdates ? "Checking for Updates…" : "Check for Updates…",
+                        systemImage: "arrow.triangle.2.circlepath"
+                    )
+                }
+                .disabled(appState.isCheckingForUpdates)
+
+                Divider()
+
+                Button {
+                    NSApp.terminate(nil)
+                } label: {
+                    Label("Quit Coffer", systemImage: "power")
+                }
+                .keyboardShortcut("q", modifiers: .command)
             } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 11, weight: .semibold))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
                     .frame(width: 26, height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .fill(Color.primary.opacity(0.05))
                     )
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut("q", modifiers: .command)
-            .help("Quit Coffer")
-            .accessibilityLabel("Quit Coffer")
+            .menuStyle(.borderlessButton)
+            .help("More tools")
+            .accessibilityLabel("More tools")
         }
     }
 
@@ -330,32 +544,287 @@ struct QuickActionsPopover: View {
 /// Icon plus the distinguishing ⌃⌥ key. The modifier chord is shared, so the menu shows it once.
 struct QuickSnapKeys: View {
     @Environment(AppState.self) private var appState
+    @State private var hoveredPlacement: QuickPlacement?
 
     var body: some View {
         HStack(spacing: 3) {
             ForEach(QuickPlacement.allCases) { placement in
+                let isHovered = hoveredPlacement == placement
                 Button {
                     appState.performQuickPlacement(placement)
                 } label: {
                     VStack(spacing: 0) {
                         Image(systemName: placement.systemImage)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(isHovered ? Color.accentColor : .primary)
                             .frame(height: 16)
                         Text(placement.keyCap)
                             .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(isHovered ? .primary : .secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 30)
                     .background(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
+                            .fill(isHovered ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(isHovered ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 0.75)
                     )
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    hoveredPlacement = hovering ? placement : (hoveredPlacement == placement ? nil : hoveredPlacement)
+                }
                 .help("\(placement.title) (\(placement.commandKeys))")
                 .accessibilityLabel(placement.title)
+            }
+        }
+    }
+}
+
+/// Miniature proportional zone grid used in the menu bar, Guided Setup, and preflight sheet.
+struct LayoutWireframeThumbnail: View {
+    let zones: [LayoutZone]
+    var assignedZoneIDs: Set<String> = []
+    var highlightedZoneID: String? = nil
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack(alignment: .topLeading) {
+                ForEach(zones) { zone in
+                    let inset: CGFloat = 1
+                    let rect = CGRect(
+                        x: zone.rect.x * size.width,
+                        y: zone.rect.y * size.height,
+                        width: zone.rect.width * size.width,
+                        height: zone.rect.height * size.height
+                    ).insetBy(dx: inset, dy: inset)
+
+                    let isHighlighted = highlightedZoneID == zone.id
+                    let isAssigned = assignedZoneIDs.contains(zone.id)
+
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(fillColor(zone: zone, isAssigned: isAssigned, isHighlighted: isHighlighted))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .strokeBorder(
+                                    isHighlighted ? Color.accentColor : Color.primary.opacity(0.22),
+                                    lineWidth: isHighlighted ? 1 : 0.5
+                                )
+                        )
+                        .frame(width: max(0, rect.width), height: max(0, rect.height))
+                        .position(x: rect.midX, y: rect.midY)
+                }
+            }
+        }
+        .padding(1.5)
+        .background(
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
+    }
+
+    private func fillColor(zone: LayoutZone, isAssigned: Bool, isHighlighted: Bool) -> Color {
+        if zone.isScreenBlocked { return Color.primary.opacity(0.45) }
+        if isHighlighted { return Color.accentColor.opacity(0.38) }
+        if isAssigned { return Color.accentColor.opacity(0.22) }
+        return Color.primary.opacity(0.08)
+    }
+}
+
+/// One workspace row in the menu bar: clicking the row applies (or opens review); the trailing button edits.
+private struct WorkspacePopoverRow: View {
+    let layout: SavedLayout
+    let activeProfile: SetupProfile
+    let connectedDisplays: [ConnectedDisplay]
+    let modeBadge: WorkspaceMode?
+    let isRecommended: Bool
+    let isLaunching: Bool
+    let showsPinDefaultControl: Bool
+    let isPinnedDefault: Bool
+    let hasCompetingDisplayWorkspace: Bool
+    let onApply: () -> Void
+    let onTogglePinDefault: () -> Void
+    let onEdit: () -> Void
+
+    @State private var isHovered = false
+
+    private var targetScreen: DisplayReference {
+        if let resolved = DisplayGeometry.resolveDisplay(
+            for: layout,
+            profile: activeProfile,
+            connected: connectedDisplays
+        ) {
+            return resolved.reference
+        }
+        return layout.resolvedTargetDisplay(for: activeProfile)
+    }
+
+    private var assignedZoneIDs: Set<String> {
+        Set(layout.assignments.map(\.zoneID))
+    }
+
+    private var assignedApps: [AssignedApp] {
+        layout.assignments.map(\.app)
+    }
+
+    private var shortcutGlyphs: String? {
+        guard let chord = layout.shortcut?.chord, !chord.isEmpty else { return nil }
+        let glyphs = ShortcutValidator.displaySymbolString(for: chord)
+        return glyphs.isEmpty ? nil : glyphs
+    }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Button(action: onApply) {
+                HStack(spacing: 8) {
+                    LayoutWireframeThumbnail(
+                        zones: layout.zones,
+                        assignedZoneIDs: assignedZoneIDs
+                    )
+                    .frame(width: 28, height: 19)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Text(layout.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isRecommended {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 5, height: 5)
+                                    .help("Recommended for current Focus / Time")
+                            }
+                            if let shortcutGlyphs {
+                                Text(shortcutGlyphs)
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 0.5)
+                                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                            }
+                        }
+
+                        HStack(spacing: 4) {
+                            appIconStack(assignedApps)
+                            Text(targetScreen.localizedName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            if let modeBadge {
+                                let modeColor = workspaceModeAccentColor(modeBadge.colorName)
+                                HStack(spacing: 3) {
+                                    Circle()
+                                        .fill(modeColor)
+                                        .frame(width: 5, height: 5)
+                                    Text(modeBadge.name)
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(modeColor.opacity(0.12)))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isLaunching)
+            .help("Click to apply '\(layout.name)', or open review if apps are missing or ambiguous")
+
+            if isLaunching {
+                ProgressView()
+                    .controlSize(.mini)
+                    .frame(width: 22, height: 22)
+            } else {
+                if showsPinDefaultControl && (isPinnedDefault || isHovered || hasCompetingDisplayWorkspace) {
+                    Button(action: onTogglePinDefault) {
+                        Image(systemName: isPinnedDefault ? "star.fill" : "star")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(isPinnedDefault ? Color.accentColor : .secondary)
+                            .frame(width: 20, height: 20)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(isHovered ? Color.primary.opacity(0.08) : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(isPinnedDefault ? 1.0 : (isHovered ? 0.9 : 0.4))
+                    .help(
+                        isPinnedDefault
+                            ? "Pinned as \(targetScreen.localizedName)'s default for Apply All Displays (click to unpin)"
+                            : "Set '\(layout.name)' as \(targetScreen.localizedName)'s default for Apply All Displays"
+                    )
+                    .accessibilityLabel(
+                        isPinnedDefault
+                            ? "Unpin \(layout.name) as default for \(targetScreen.localizedName)"
+                            : "Set \(layout.name) as default for \(targetScreen.localizedName)"
+                    )
+                }
+
+                Button(action: onEdit) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(isHovered ? .primary : .secondary)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(isHovered ? Color.primary.opacity(0.08) : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .opacity(isHovered ? 1 : 0.55)
+                .help("Edit '\(layout.name)' in the canvas editor")
+                .accessibilityLabel("Edit \(layout.name)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(isHovered ? Color.accentColor.opacity(0.32) : Color.clear, lineWidth: 0.75)
+        )
+        .onHover { isHovered = $0 }
+    }
+
+    private func appIconStack(_ apps: [AssignedApp]) -> some View {
+        let shown = Array(apps.prefix(3))
+        return HStack(spacing: -4) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, app in
+                if let icon = AppIconProvider.shared.icon(forBundleIdentifier: app.bundleIdentifier) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 12, height: 12)
+                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                } else {
+                    Image(systemName: "app.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12, height: 12)
+                }
+            }
+            if apps.count > 3 {
+                Text("+\(apps.count - 3)")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 4)
             }
         }
     }
@@ -449,41 +918,22 @@ enum QuickPlacement: String, CaseIterable, Identifiable, Sendable {
     var commandKeys: String { "⌃⌥\(keyCap)" }
 }
 
-/// First-launch menu. The real controls replace this when Done is pressed.
-private struct MenuBarOnboarding: View {
+/// First-launch menu: one job — get the user into Guided Setup.
+private struct MenuBarGetStarted: View {
     @Environment(AppState.self) private var appState
-    @State private var page = 0
-
-    private let pageCount = 4
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                HStack(spacing: 4) {
-                    ForEach(0..<pageCount, id: \.self) { index in
-                        Circle()
-                            .fill(index == page ? Color.primary : Color.primary.opacity(0.18))
-                            .frame(width: 5, height: 5)
-                    }
-                }
-            }
+            Text("Welcome to \(ProductIdentity.displayName)")
+                .font(.subheadline.weight(.semibold))
 
-            Text(detail)
+            Text("Design a named workspace on a canvas, keep it in ~/.config/coffer, and apply with a safety review.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if page == pageCount - 1 {
-                AgentDeskCommandCard()
-            } else {
-                preview
-                    .allowsHitTesting(false)
-            }
-
-            if page == pageCount - 1, !appState.isAccessibilityTrusted {
+            if !appState.isAccessibilityTrusted {
                 Button {
                     appState.promptForAccessibilityPermission()
                 } label: {
@@ -505,190 +955,41 @@ private struct MenuBarOnboarding: View {
                 .buttonStyle(.plain)
             }
 
-            HStack {
-                if page > 0 {
-                    Button("Back") { page -= 1 }
-                        .buttonStyle(.plain)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if page < pageCount - 1 {
-                    Button("Next") { page += 1 }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                } else {
-                    Button("Done") { appState.completeGuidedOnboarding() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                }
+            Button {
+                dismiss()
+                appState.beginFirstRunSetup()
+            } label: {
+                Text(appState.library.config.preferences.hasCompletedEditorWalkthrough ? "Set up workspace" : "Start walkthrough")
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+
+            Button("Skip for now") {
+                appState.completeFirstRunOnboarding(markEditorWalkthroughComplete: true)
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(10)
         .frame(width: 276)
     }
-
-    private var title: String {
-        switch page {
-        case 0: return "Workspaces"
-        case 1: return "Snap"
-        case 2: return "Tools"
-        default: return "Agent desk"
-        }
-    }
-
-    private var detail: String {
-        switch page {
-        case 0:
-            return "Regular and Work each remember a screen. Apply places the windows. The checklist previews the move first."
-        case 1:
-            return "These move the focused window. Hold ⌃⌥ and press the key under the icon."
-        case 2:
-            return "Block covers a marked zone, or your other screens. Capture saves this screen into the editor. Rotate shifts apps across zones. Editor is ⌥⌘D."
-        default:
-            return "Open Coffer once. It writes ~/.config/coffer/mcp.token. In Cursor, add an MCP server named coffer and paste this command."
-        }
-    }
-
-    @ViewBuilder
-    private var preview: some View {
-        switch page {
-        case 0: workspacePreview
-        case 1: QuickSnapKeys()
-        case 2: toolsPreview
-        default: agentDeskPreview
-        }
-    }
-
-    private var workspacePreview: some View {
-        let layout = appState.layouts.first
-        let name = layout?.name ?? "Workspace"
-        let zones = layout?.zones.count ?? 3
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("WORKSPACES")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("Regular")
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.16)))
-                Text("Work")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                    Text("This screen · \(zones)z")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "checklist")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text("Apply")
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor))
-                    .foregroundStyle(.white)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
-            )
-        }
-    }
-
-    private var toolsPreview: some View {
-        HStack(spacing: 5) {
-            toolTile(symbol: "eye.slash", label: "Block")
-            toolTile(symbol: "camera.viewfinder", label: "Capture")
-            toolTile(symbol: "arrow.triangle.2.circlepath", label: "Rotate")
-            toolTile(symbol: "slider.horizontal.below.rectangle", label: "Editor")
-        }
-    }
-
-    private func toolTile(symbol: String, label: String) -> some View {
-        VStack(spacing: 3) {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .frame(height: 16)
-            Text(label)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    private var agentDeskPreview: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "server.rack")
-                .font(.system(size: 14))
-                .frame(width: 26, height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
-                )
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Agent desk")
-                    .font(.caption.weight(.semibold))
-                Text("MCP server")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.045))
-        )
-    }
 }
 
-/// The command Cursor runs. Opening Coffer copies the script to this path and writes the token beside it.
-private struct AgentDeskCommandCard: View {
+/// Copies the Cursor MCP command without parking the agent desk card in the daily menu.
+private struct AgentDeskCopyButton: View {
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Cursor MCP server coffer")
-                .font(.system(size: 10, weight: .semibold))
-            Text(CofferMCPAgentInstaller.commandPath)
-                .font(.system(size: 10, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(copied ? "Copied" : "Copy command") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(CofferMCPAgentInstaller.commandPath, forType: .string)
-                copied = true
-            }
-            .buttonStyle(.plain)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(CofferMCPAgentInstaller.commandPath, forType: .string)
+            copied = true
+        } label: {
+            Label(copied ? "Copied MCP Command" : "Copy Agent Desk Command", systemImage: "server.rack")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.045))
-        )
     }
 }
 
@@ -701,8 +1002,10 @@ enum MenuBarExtraOpener {
 
     /// The status item's frame in screen coordinates, used to anchor the editor panel under the icon.
     static func statusItemScreenFrame() -> NSRect? {
-        guard let button = statusButton(), let window = button.window else { return nil }
-        return window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard let button = statusButton(), let window = button.window, window.isVisible else { return nil }
+        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard rect.width > 0, rect.height > 0 else { return nil }
+        return rect
     }
 
     private static func statusButton() -> NSStatusBarButton? {

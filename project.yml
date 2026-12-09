@@ -67,6 +67,7 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
     dependencies:
       - sdk: Carbon.framework
+      - sdk: AppIntents.framework
 
   CofferTests:
     type: bundle.unit-test

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Guided first-run workflow (PRD §5.A / Phase 6):
-/// Walks a first-time user through Accessibility access, choosing Regular vs Work setup,
+/// Walks a first-time user through Accessibility access, choosing a target display,
 /// starting from a template or capturing the screen, and previewing their first apply.
 /// Works cleanly even when the app tray is empty.
 struct GuidedSetupSheetView: View {
@@ -15,9 +15,9 @@ struct GuidedSetupSheetView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Welcome to \(ProductIdentity.displayName)")
+                    Text("Create your first workspace")
                         .font(.title2.weight(.bold))
-                    Text("Design workspaces on a visual canvas, keep them in ~/.config/coffer, and apply with a safety preview.")
+                    Text("Pick a screen, start from a template or capture, then apply with a safety review.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -57,40 +57,24 @@ struct GuidedSetupSheetView: View {
                 }
             }
 
-            // Step 2: Setup profile + screen
+            // Step 2: Target screen
             stepCard(
                 number: "2",
-                title: "Choose your setup & screen",
-                subtitle: "Route this layout to the right monitor in your Regular (laptop/home) vs Work (desk) setup."
+                title: "Choose your screen",
+                subtitle: "Pick the display this workspace should arrange."
             ) {
-                HStack(spacing: 10) {
-                    Picker(
-                        "Setup",
-                        selection: Binding(
-                            get: { appState.activeSetupProfile },
-                            set: { appState.setActiveSetupProfile($0) }
-                        )
-                    ) {
-                        ForEach(SetupProfile.allCases) { profile in
-                            Text(profile.shortTitle).tag(profile)
-                        }
+                Picker(
+                    "Target screen",
+                    selection: Binding(
+                        get: { appState.editor.currentSetupDisplay },
+                        set: { appState.editor.updateTargetDisplayForActiveProfile($0) }
+                    )
+                ) {
+                    ForEach(appState.editor.availableDisplays, id: \.self) { display in
+                        Text(display.localizedName).tag(display)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 150)
-
-                    Picker(
-                        "Target screen",
-                        selection: Binding(
-                            get: { appState.editor.currentSetupDisplay },
-                            set: { appState.editor.updateTargetDisplayForActiveProfile($0) }
-                        )
-                    ) {
-                        ForEach(appState.editor.availableDisplays, id: \.self) { display in
-                            Text(display.localizedName).tag(display)
-                        }
-                    }
-                    .frame(width: 210)
                 }
+                .frame(width: 240)
             }
 
             // Step 3: Starter template or Capture from screen
@@ -101,32 +85,57 @@ struct GuidedSetupSheetView: View {
                     ? "No running apps detected yet — you can still save zones now and assign apps later."
                     : "Pick a gapless template or snapshot the windows already open on your screen."
             ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        TextField("Layout name", text: $layoutName)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 170)
-
-                        Picker("Preset", selection: $selectedPreset) {
-                            ForEach(LayoutPreset.allCases) { preset in
-                                Text(preset.title).tag(preset)
+                VStack(alignment: .leading, spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
+                        ForEach(LayoutPreset.allCases) { preset in
+                            let isSelected = selectedPreset == preset
+                            Button {
+                                selectedPreset = preset
+                            } label: {
+                                VStack(spacing: 4) {
+                                    LayoutWireframeThumbnail(zones: Self.previewZones(for: preset))
+                                        .frame(height: 30)
+                                    Text(preset.title)
+                                        .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? .primary : .secondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(6)
+                                .frame(maxWidth: .infinity)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: isSelected ? 1.5 : 0.75)
+                                )
                             }
+                            .buttonStyle(.plain)
                         }
-                        .frame(width: 150)
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField("Workspace name", text: $layoutName)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
 
                         Button("Use template") {
                             appState.createGuidedStarterLayout(name: layoutName, preset: selectedPreset)
                             dismiss()
                         }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
 
                         Button {
                             appState.captureCurrentScreenIntoDraft()
-                            appState.completeGuidedOnboarding()
+                            appState.completeFirstRunOnboarding()
                             dismiss()
                         } label: {
-                            Label("Capture screen instead", systemImage: "camera.viewfinder")
+                            Label("Capture screen", systemImage: "camera.viewfinder")
                         }
+                        .controlSize(.small)
                         .disabled(!appState.isAccessibilityTrusted)
                     }
                 }
@@ -140,13 +149,20 @@ struct GuidedSetupSheetView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Skip for now") {
-                    appState.completeGuidedOnboarding()
+                    // Skip keeps the editor walkthrough available once so canvas tips still show.
+                    appState.completeFirstRunOnboarding(markEditorWalkthroughComplete: false)
                     dismiss()
                 }
             }
         }
         .padding(16)
-        .frame(width: 500)
+        .frame(width: 520)
+    }
+
+    private static func previewZones(for preset: LayoutPreset) -> [LayoutZone] {
+        var sample = SavedLayout.starterTwoColumn()
+        ZonePartitionEngine.applyPreset(preset, to: &sample)
+        return sample.zones
     }
 
     private func stepCard<Content: View>(

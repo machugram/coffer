@@ -23,7 +23,7 @@ enum ScreenBlockPlanner {
             for: layout,
             profile: profile,
             connected: connectedDisplays
-        ) ?? connectedDisplays.first!
+        ) ?? DisplayGeometry.mainDisplay(in: connectedDisplays) ?? connectedDisplays.first!
 
         let settings = layout.effectiveScreenBlocking
         let opacity = min(1.0, max(0.5, settings.shieldOpacity))

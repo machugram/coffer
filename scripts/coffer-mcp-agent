@@ -629,7 +629,6 @@ def agent_tools():
         "coffer_restore_checkpoint",
         "coffer_tether_companion_window",
         "coffer_project_to_airplay_tv",
-        "coffer_focus_session",
         "coffer_snapshot_and_codify",
         "coffer_inspect_desktop_topology",
         "coffer_diagnose_layout_fit",

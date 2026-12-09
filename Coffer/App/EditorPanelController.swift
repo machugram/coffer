@@ -11,7 +11,8 @@ final class EditorPanelController {
     static let shared = EditorPanelController()
 
     static let width: CGFloat = 620
-    static let height: CGFloat = 470
+    /// Taller than the old 470pt panel so the canvas stays dominant over chrome.
+    static let height: CGFloat = 560
 
     private var panel: EditorPanel?
     private var outsideClickMonitor: Any?
@@ -24,6 +25,7 @@ final class EditorPanelController {
         panel.setFrame(frame(for: panel), display: false)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
         installOutsideClickMonitor(appState: appState)
     }
 
@@ -34,7 +36,7 @@ final class EditorPanelController {
 
     private func makePanel(appState: AppState) -> EditorPanel {
         let panel = EditorPanel(
-            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height + Self.barHeight),
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -52,13 +54,15 @@ final class EditorPanelController {
         return panel
     }
 
-    private static let barHeight: CGFloat = 29
-
-    /// Centered under the status item, kept on screen. Falls back to the top right of the main screen.
+    /// Centered under the status item, kept on screen. Falls back to the top right of the cursor's screen (or main screen).
     private func frame(for panel: NSPanel) -> NSRect {
         let size = panel.frame.size
         let anchor = MenuBarExtraOpener.statusItemScreenFrame()
-        let screen = NSScreen.screens.first { anchor.map($0.frame.contains) ?? false } ?? NSScreen.main
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { anchor.map($0.frame.contains) ?? false }
+            ?? NSScreen.screens.first { $0.frame.contains(mouse) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var x = (anchor?.midX ?? visible.maxX - size.width / 2 - 12) - size.width / 2
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
@@ -73,7 +77,14 @@ final class EditorPanelController {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isShowing, !(self.panel?.attachedSheet != nil) else { return }
+                guard let self,
+                      self.isShowing,
+                      let panel = self.panel,
+                      panel.attachedSheet == nil,
+                      (panel.childWindows?.isEmpty ?? true),
+                      NSApp.modalWindow == nil else {
+                    return
+                }
                 appState.closeEditor()
             }
         }
@@ -96,29 +107,13 @@ private struct EditorPanelContent: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button {
-                    appState.closeEditor()
-                } label: {
-                    Label("Close", systemImage: "xmark")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            Divider()
-            LayoutEditorView()
-                .frame(width: EditorPanelController.width, height: EditorPanelController.height)
-        }
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
-        )
+        LayoutEditorView()
+            .frame(width: EditorPanelController.width, height: EditorPanelController.height)
+            .background(.regularMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+            )
     }
 }
