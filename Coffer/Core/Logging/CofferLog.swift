@@ -20,4 +20,6 @@ enum CofferLog {
     static let permissions = Logger(subsystem: subsystem, category: "permissions")
     /// Global hotkeys.
     static let hotkeys = Logger(subsystem: subsystem, category: "hotkeys")
+    /// Lightweight GitHub release update checks.
+    static let updates = Logger(subsystem: subsystem, category: "updates")
 }

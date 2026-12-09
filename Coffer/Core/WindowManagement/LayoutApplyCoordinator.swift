@@ -23,8 +23,10 @@ struct LayoutApplyPreflightPlan: Equatable, Sendable {
     var layout: SavedLayout
     var profile: SetupProfile
     var desiredDisplay: DisplayReference
-    /// Non-nil when `desiredDisplay` (or its remembered fallback) is connected.
+    /// Non-nil when `desiredDisplay` (or its remembered fallback / role) is connected.
     var resolvedDisplay: ConnectedDisplay?
+    /// Which matching tier resolved `resolvedDisplay`, if any.
+    var resolvedDisplayMatchMethod: DisplayMatchMethod? = nil
     /// Connected displays the user can pick from if `resolvedDisplay == nil`.
     var fallbackDisplayChoices: [ConnectedDisplay]
     var userSelectedFallbackDisplay: ConnectedDisplay?
@@ -80,6 +82,13 @@ struct LayoutApplyPreflightPlan: Equatable, Sendable {
             }
             return nil
         }
+    }
+
+    /// True when Apply should open the review sheet instead of moving windows immediately.
+    /// Note: `buildPreflightPlan` pre-fills `userSelectedFallbackDisplay` with the first connected display
+    /// when `resolvedDisplay == nil`, so check `resolvedDisplay == nil` rather than `requiresDisplaySelection`.
+    var needsHumanReview: Bool {
+        resolvedDisplay == nil || !missingApps.isEmpty || !multiWindowApps.isEmpty
     }
 }
 
@@ -159,16 +168,32 @@ enum LayoutApplyCoordinator {
         defaultSoftFocus: Bool,
         windowManager: WindowManaging,
         selectedFallbackDisplay: ConnectedDisplay? = nil,
-        ambiguousSelectionsByZoneID: [String: String] = [:]
+        ambiguousSelectionsByZoneID: [String: String] = [:],
+        excludingDisplayIDs: Set<String> = [],
+        allowUnresolvedFallback: Bool = true
     ) -> LayoutApplyPreflightPlan {
         let connected = windowManager.connectedDisplays()
         let desired = layout.resolvedTargetDisplay(for: profile)
-        let resolved = DisplayGeometry.resolveDisplay(
+        let resolution = DisplayGeometry.resolveDisplayWithDetails(
             for: layout,
             profile: profile,
-            connected: connected
+            connected: connected,
+            excludingDisplayIDs: excludingDisplayIDs
         )
-        let chosenFallback = selectedFallbackDisplay ?? (resolved == nil ? connected.first : nil)
+        let resolved = resolution?.display
+        let resolvedMethod = resolution?.method
+        let chosenFallback: ConnectedDisplay?
+        if let selectedFallbackDisplay {
+            chosenFallback = selectedFallbackDisplay
+        } else if resolved == nil && allowUnresolvedFallback {
+            chosenFallback = DisplayGeometry.preferredUnresolvedFallback(
+                for: desired,
+                in: connected,
+                excludingDisplayIDs: excludingDisplayIDs
+            )
+        } else {
+            chosenFallback = nil
+        }
         let targetDisplay = resolved ?? chosenFallback
         let usableFrame = targetDisplay?.usableFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
@@ -218,7 +243,7 @@ enum LayoutApplyCoordinator {
                     let resolvedSelection: String?
                     if rawSelection == explicitSkipWindowID {
                         resolvedSelection = nil
-                    } else if let rawSelection, matchingWindows.contains(where: { $0.id == rawSelection }) {
+                    } else if let rawSelection, titleMatches.contains(where: { $0.id == rawSelection }) {
                         resolvedSelection = rawSelection
                     } else {
                         resolvedSelection = defaultPrimaryID
@@ -256,7 +281,7 @@ enum LayoutApplyCoordinator {
                 let resolvedSelection: String?
                 if rawSelection == explicitSkipWindowID {
                     resolvedSelection = nil
-                } else if let rawSelection, appWindows.contains(where: { $0.id == rawSelection }) {
+                } else if let rawSelection, matchingWindows.contains(where: { $0.id == rawSelection }) {
                     resolvedSelection = rawSelection
                 } else {
                     resolvedSelection = defaultPrimaryID
@@ -282,6 +307,7 @@ enum LayoutApplyCoordinator {
             profile: profile,
             desiredDisplay: desired,
             resolvedDisplay: resolved,
+            resolvedDisplayMatchMethod: resolvedMethod,
             fallbackDisplayChoices: connected,
             userSelectedFallbackDisplay: chosenFallback,
             rememberFallbackChoice: true,
@@ -358,14 +384,15 @@ enum LayoutApplyCoordinator {
         var clampedRightEdges: [(plannedMaxX: CGFloat, actualMaxX: CGFloat, minY: CGFloat, maxY: CGFloat)] = []
         var clampedBottomEdges: [(plannedMaxY: CGFloat, actualMaxY: CGFloat, minX: CGFloat, maxX: CGFloat)] = []
 
+        let gap = CGFloat(plan.layout.effectiveWindowGapPoints)
         for move in plannedMoves {
             var adjustedTarget = move.targetFrame
 
             for shift in clampedRightEdges {
                 let verticallyOverlaps = min(adjustedTarget.maxY, shift.maxY) - max(adjustedTarget.minY, shift.minY) > 8
-                if verticallyOverlaps && abs(adjustedTarget.minX - shift.plannedMaxX) <= 6 {
+                if verticallyOverlaps && abs(adjustedTarget.minX - (shift.plannedMaxX + gap)) <= 6 {
                     let oldMaxX = adjustedTarget.maxX
-                    let newMinX = shift.actualMaxX
+                    let newMinX = shift.actualMaxX + gap
                     let newWidth = max(200, oldMaxX - newMinX)
                     adjustedTarget.origin.x = newMinX
                     adjustedTarget.size.width = newWidth
@@ -374,9 +401,9 @@ enum LayoutApplyCoordinator {
 
             for shift in clampedBottomEdges {
                 let horizontallyOverlaps = min(adjustedTarget.maxX, shift.maxX) - max(adjustedTarget.minX, shift.minX) > 8
-                if horizontallyOverlaps && abs(adjustedTarget.minY - shift.plannedMaxY) <= 6 {
+                if horizontallyOverlaps && abs(adjustedTarget.minY - (shift.plannedMaxY + gap)) <= 6 {
                     let oldMaxY = adjustedTarget.maxY
-                    let newMinY = shift.actualMaxY
+                    let newMinY = shift.actualMaxY + gap
                     let newHeight = max(140, oldMaxY - newMinY)
                     adjustedTarget.origin.y = newMinY
                     adjustedTarget.size.height = newHeight
@@ -461,6 +488,7 @@ enum LayoutApplyCoordinator {
                     var sliceLayout = layout
                     sliceLayout.id = "\(layout.id)-slice-\(slice.display.localizedName)"
                     sliceLayout.targetDisplay = slice.display
+                    sliceLayout.rememberedDisplayFallback = nil
                     sliceLayout.setupDisplays = SetupDisplayTargets(
                         regularDisplay: slice.display,
                         workDisplay: slice.display
@@ -473,13 +501,18 @@ enum LayoutApplyCoordinator {
             }
         }
 
+        var claimedDisplayIDs = Set<String>()
         for itemLayout in expandedLayouts {
             let plan = buildPreflightPlan(
                 for: itemLayout,
                 profile: profile,
                 defaultSoftFocus: defaultSoftFocus,
-                windowManager: windowManager
+                windowManager: windowManager,
+                excludingDisplayIDs: claimedDisplayIDs
             )
+            if let effectiveDisplay = plan.effectiveDisplay {
+                claimedDisplayIDs.insert(effectiveDisplay.id)
+            }
             let report = executeConfirmedPlan(plan, windowManager: windowManager, now: now)
             allMoved.append(contentsOf: report.movedOutcomes)
             allMissing.append(contentsOf: report.skippedMissingApps)
@@ -526,10 +559,12 @@ enum LayoutApplyCoordinator {
         var restoredCount = 0
         var unavailableApps: [String] = []
         var failedOutcomes: [WindowMoveOutcome] = []
+        var claimedWindowIDs = Set<String>()
 
         for prior in transaction.priorWindows {
-            let candidate = currentWindows.first(where: { $0.id == prior.window.id })
+            let candidate = currentWindows.first(where: { $0.id == prior.window.id && !claimedWindowIDs.contains($0.id) })
                 ?? currentWindows.first(where: {
+                    !claimedWindowIDs.contains($0.id) &&
                     $0.processIdentifier == prior.window.processIdentifier &&
                     $0.bundleIdentifier.caseInsensitiveCompare(prior.window.bundleIdentifier) == .orderedSame
                 })
@@ -538,6 +573,7 @@ enum LayoutApplyCoordinator {
                 unavailableApps.append(prior.window.appDisplayName)
                 continue
             }
+            claimedWindowIDs.insert(liveWindow.id)
 
             let outcome = windowManager.setWindowFrame(liveWindow, to: prior.priorFrame)
             if outcome.isSuccess {

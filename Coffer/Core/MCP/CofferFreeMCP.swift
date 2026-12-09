@@ -183,7 +183,7 @@ final class CofferMCPDispatcher {
             for: targetLayout,
             profile: activeProfile,
             connected: connected
-        ) ?? connected.first
+        ) ?? DisplayGeometry.mainDisplay(in: connected) ?? connected.first
 
         let usableWidth = max(1.0, Double(resolvedDisplay?.usableFrame.width ?? 1920))
         let screenName = resolvedDisplay?.reference.localizedName ?? targetLayout.resolvedTargetDisplay(for: activeProfile).localizedName
@@ -235,7 +235,7 @@ final class CofferMCPDispatcher {
             for: appState.editor.draft,
             profile: effectiveProfile,
             connected: displays
-        ) ?? displays.first
+        ) ?? DisplayGeometry.mainDisplay(in: displays) ?? displays.first
 
         guard let display = targetDisplay else { return nil }
         let windows = appState.windowManager.enumerateEligibleWindows()

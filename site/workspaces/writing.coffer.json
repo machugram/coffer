@@ -1,0 +1,9 @@
+{
+  "name": "Writing",
+  "display": "main",
+  "gap": 8,
+  "zones": [
+    {"label": "Draft", "rect": [0, 0, 0.65, 1], "app": "Pages", "bundleId": "com.apple.iWork.Pages"},
+    {"label": "Notes", "rect": [0.65, 0, 0.35, 1], "app": "Notes", "bundleId": "com.apple.Notes"}
+  ]
+}

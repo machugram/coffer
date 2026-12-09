@@ -55,17 +55,19 @@ private enum EditorWalkthroughStep: Int, CaseIterable {
         case .apps:
             return "Drag a running app onto a zone. Split the selected zone from the dock."
         case .header:
-            return "Regular and Work each remember a screen. Capture takes the windows that are open."
+            return "Pick which display a workspace targets. Capture takes the windows that are open."
         case .apply:
-            return "Preflight reviews the move. Apply places the windows."
+            return "Apply places clean workspaces immediately. Review opens when apps are missing or ambiguous."
         }
     }
 }
 
 struct EditorWalkthroughOverlay: View {
     let regions: [EditorWalkthroughTarget: CGRect]
+    let onSkip: () -> Void
     let onFinish: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step: EditorWalkthroughStep = .canvas
 
     var body: some View {
@@ -80,23 +82,25 @@ struct EditorWalkthroughOverlay: View {
                     .frame(width: hole.width, height: hole.height)
                     .position(x: hole.midX, y: hole.midY)
 
-                TimelineView(.animation) { context in
-                    let pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(context.date.timeIntervalSinceReferenceDate * 3))
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1)
-                        .frame(width: hole.width + 10, height: hole.height + 10)
-                        .scaleEffect(1 + 0.015 * pulse)
-                        .opacity(pulse)
-                        .position(x: hole.midX, y: hole.midY)
+                if !reduceMotion {
+                    TimelineView(.animation) { context in
+                        let pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(context.date.timeIntervalSinceReferenceDate * 3))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1)
+                            .frame(width: hole.width + 10, height: hole.height + 10)
+                            .scaleEffect(1 + 0.015 * pulse)
+                            .opacity(pulse)
+                            .position(x: hole.midX, y: hole.midY)
+                    }
+                    .allowsHitTesting(false)
                 }
-                .allowsHitTesting(false)
 
                 card
                     .frame(width: 268)
                     .position(cardCenter(in: proxy.size, hole: hole))
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .animation(.smooth(duration: 0.35), value: hole)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: hole)
         }
         .contentShape(Rectangle())
     }
@@ -130,7 +134,7 @@ struct EditorWalkthroughOverlay: View {
                 )
 
             HStack {
-                Button("Skip") { onFinish() }
+                Button("Skip") { onSkip() }
                     .buttonStyle(.plain)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -235,61 +239,80 @@ private struct SpotlightMask: Shape {
 }
 
 private struct DividerSlideDemo: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        TimelineView(.animation) { context in
-            let phase = wave(context.date, period: 2.2)
-            let split = 0.36 + phase * 0.28
-            GeometryReader { proxy in
-                let width = proxy.size.width - 20
-                let height = proxy.size.height - 20
-                let leftWidth = max(16, (width - 8) * split)
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.accentColor.opacity(0.22))
-                            .frame(width: leftWidth)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
-                    }
-                    .padding(4)
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.85))
-                        .frame(width: 3, height: 18)
-                        .position(x: 10 + leftWidth, y: proxy.size.height / 2)
-                }
-                .frame(width: width, height: height)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if reduceMotion {
+            render(split: 0.56)
+        } else {
+            TimelineView(.animation) { context in
+                let phase = wave(context.date, period: 2.2)
+                render(split: 0.36 + phase * 0.28)
             }
-            .padding(10)
         }
+    }
+
+    private func render(split: Double) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width - 20
+            let height = proxy.size.height - 20
+            let leftWidth = max(16, (width - 8) * split)
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.22))
+                        .frame(width: leftWidth)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                }
+                .padding(4)
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.85))
+                    .frame(width: 3, height: 18)
+                    .position(x: 10 + leftWidth, y: proxy.size.height / 2)
+            }
+            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(10)
     }
 }
 
 private struct AppDropDemo: View {
-    var body: some View {
-        TimelineView(.animation) { context in
-            let phase = saw(context.date, period: 2.6)
-            let travel = ease(min(1, max(0, (phase - 0.12) / 0.42)))
-            let seated = phase > 0.54 && phase < 0.86
-            GeometryReader { proxy in
-                ZStack(alignment: .topLeading) {
-                    HStack(spacing: 4) {
-                        zone(highlighted: seated)
-                        zone(highlighted: false)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 8)
-                    .frame(height: 48)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-                    pill
-                        .opacity(phase < 0.9 ? 1 : Double((1 - phase) / 0.1))
-                        .position(
-                            x: proxy.size.width * (0.72 - travel * 0.42),
-                            y: 68 - travel * 40
-                        )
+    var body: some View {
+        if reduceMotion {
+            render(phase: 0.65, travel: 1.0, seated: true)
+        } else {
+            TimelineView(.animation) { context in
+                let phase = saw(context.date, period: 2.6)
+                let travel = ease(min(1, max(0, (phase - 0.12) / 0.42)))
+                let seated = phase > 0.54 && phase < 0.86
+                render(phase: phase, travel: travel, seated: seated)
+            }
+        }
+    }
+
+    private func render(phase: Double, travel: Double, seated: Bool) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: 4) {
+                    zone(highlighted: seated)
+                    zone(highlighted: false)
                 }
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .frame(height: 48)
+
+                pill
+                    .opacity(phase < 0.9 ? 1 : Double((1 - phase) / 0.1))
+                    .position(
+                        x: proxy.size.width * (0.72 - travel * 0.42),
+                        y: 68 - travel * 40
+                    )
             }
         }
     }
@@ -319,70 +342,90 @@ private struct AppDropDemo: View {
 }
 
 private struct ScreenSetupDemo: View {
-    var body: some View {
-        TimelineView(.animation) { context in
-            let phase = saw(context.date, period: 2.8)
-            let work = phase > 0.38 && phase < 0.82
-            let flash = phase > 0.58 && phase < 0.74
-            HStack(spacing: 10) {
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.06))
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.22))
-                        .frame(width: 46)
-                        .padding(2)
-                        .offset(x: work ? 42 : 0)
-                    HStack(spacing: 0) {
-                        Text("Regular")
-                            .frame(maxWidth: .infinity)
-                        Text("Work")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.primary)
-                }
-                .frame(width: 96, height: 22)
-                .animation(.easeInOut(duration: 0.35), value: work)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-                Image(systemName: "camera.viewfinder")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(flash ? Color.accentColor : Color.secondary)
-                    .scaleEffect(flash ? 1.12 : 1)
-                    .animation(.easeInOut(duration: 0.2), value: flash)
+    var body: some View {
+        if reduceMotion {
+            render(secondScreen: true, flash: false)
+        } else {
+            TimelineView(.animation) { context in
+                let phase = saw(context.date, period: 2.8)
+                let secondScreen = phase > 0.38 && phase < 0.82
+                let flash = phase > 0.58 && phase < 0.74
+                render(secondScreen: secondScreen, flash: flash)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func render(secondScreen: Bool, flash: Bool) -> some View {
+        HStack(spacing: 10) {
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.06))
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.22))
+                    .frame(width: 55)
+                    .padding(2)
+                    .offset(x: secondScreen ? 55 : 0)
+                HStack(spacing: 0) {
+                    Text("Screen 1")
+                        .frame(maxWidth: .infinity)
+                    Text("Screen 2")
+                        .frame(maxWidth: .infinity)
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.primary)
+            }
+            .frame(width: 114, height: 22)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: secondScreen)
+
+            Image(systemName: "camera.viewfinder")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(flash ? Color.accentColor : Color.secondary)
+                .scaleEffect(flash ? 1.12 : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: flash)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct ApplyDemo: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        TimelineView(.animation) { context in
-            let phase = saw(context.date, period: 2.6)
-            let pressed = phase > 0.68 && phase < 0.84
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    checkRow("Display", visible: phase > 0.16)
-                    checkRow("Windows", visible: phase > 0.34)
-                    checkRow("Zones", visible: phase > 0.5)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 4) {
-                    Image(systemName: pressed ? "checkmark" : "play.fill")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("Apply")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.accentColor))
-                .scaleEffect(pressed ? 0.92 : 1)
-                .animation(.easeInOut(duration: 0.16), value: pressed)
+        if reduceMotion {
+            render(phase: 0.6, pressed: false)
+        } else {
+            TimelineView(.animation) { context in
+                let phase = saw(context.date, period: 2.6)
+                let pressed = phase > 0.68 && phase < 0.84
+                render(phase: phase, pressed: pressed)
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func render(phase: Double, pressed: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                checkRow("Display", visible: phase > 0.16)
+                checkRow("Windows", visible: phase > 0.34)
+                checkRow("Zones", visible: phase > 0.5)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Image(systemName: pressed ? "checkmark" : "play.fill")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Apply")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.accentColor))
+            .scaleEffect(pressed ? 0.92 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: pressed)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func checkRow(_ title: String, visible: Bool) -> some View {

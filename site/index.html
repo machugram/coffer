@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Coffer — Spatial workspaces for macOS</title>
   <meta name="description" content="Named multi-app layouts on a gapless canvas. Apply reads the real Accessibility frame before it moves anything." />
+  <link rel="canonical" href="https://coffer.magio.ie/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Coffer" />
+  <meta property="og:title" content="Coffer — Spatial workspaces for macOS" />
+  <meta property="og:description" content="Named multi-app layouts on a gapless canvas. Every window move is previewed, confirmed and undoable." />
+  <meta property="og:url" content="https://coffer.magio.ie/" />
+  <meta property="og:image" content="https://coffer.magio.ie/media/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Coffer layout editor showing a three-zone workspace" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Coffer — Spatial workspaces for macOS" />
+  <meta name="twitter:description" content="Named multi-app layouts on a gapless canvas. Every window move is previewed, confirmed and undoable." />
+  <meta name="twitter:image" content="https://coffer.magio.ie/media/og.png" />
   <meta name="theme-color" id="theme-color" content="#2c2826" />
   <link rel="stylesheet" href="https://fonts.bunny.net/css?family=geist:400,500,600" />
   <script>
@@ -187,7 +201,7 @@
       text-wrap: pretty;
     }
 
-    .hero-actions { margin: 1.25rem 0 0; }
+    .hero-actions { margin: 1.25rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
     @media (min-width: 640px) {
       .lede { font-size: 1rem; }
@@ -251,6 +265,13 @@
       border: 0;
       font-weight: 500;
       cursor: pointer;
+    }
+
+    .btn.quiet {
+      background: var(--secondary);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      padding: 0 0.9rem;
     }
 
     .app-frame {
@@ -549,6 +570,76 @@
     .steps li { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.45; }
     .steps em { font-style: normal; color: var(--muted-foreground); }
 
+    .features {
+      max-width: 64rem;
+      margin: 0 auto;
+      padding: 3rem 1rem 1rem;
+    }
+
+    .features h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+
+    @media (min-width: 640px) {
+      .features { padding: 4rem 1rem 2rem; }
+      .features h2 { font-size: 1.5rem; }
+    }
+
+    .features-lede {
+      margin: 0 0 1.75rem;
+      max-width: 36rem;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.6;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      overflow: hidden;
+    }
+
+    @media (max-width: 900px) {
+      .features-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 560px) {
+      .features-grid { grid-template-columns: 1fr; }
+    }
+
+    .feature-item {
+      padding: 1.25rem;
+      background: var(--background);
+    }
+
+    .feature-item h3 {
+      margin: 0 0 0.4rem;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.35;
+    }
+
+    .feature-item p {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.55;
+    }
+
+    .feature-item code {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+    }
+
     .notes {
       max-width: var(--site-content-width);
       margin: 0 auto;
@@ -659,9 +750,12 @@
         <a class="brand" href="#top">Coffer</a>
         <nav>
           <a href="#studio">Studio</a>
+          <a href="#features">Features</a>
           <a href="#notes">Notes</a>
+          <a href="/usage">Usage</a>
           <a href="#pricing">Free</a>
           <a href="#install">Install</a>
+          <a href="https://github.com/machugram/coffer">GitHub</a>
           <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
         </nav>
       </div>
@@ -678,7 +772,7 @@
         <p class="wordmark">Coffer</p>
         <h1>Stop throwing windows.<br />Own the workspace.</h1>
         <p class="lede">Named multi-app layouts on a gapless canvas. The file is JSON, and apply reads the real Accessibility frame before it moves anything.</p>
-        <p class="hero-actions"><a class="btn" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a></p>
+        <p class="hero-actions"><a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a> <a class="btn quiet" href="https://github.com/machugram/coffer">Open source on GitHub</a></p>
       </div>
     </section>
 
@@ -700,7 +794,7 @@
         </div>
         <div class="topology-bar">
           <span class="topology-tag">Screens</span>
-          <div id="scr-0" class="screen-chip active" onclick="selectScreen(0)">
+          <div id="scr-0" class="screen-chip" onclick="selectScreen(0)">
             <b>DELL P2419H (2)</b>
             <small>1920×1080 · X −3840</small>
           </div>
@@ -708,7 +802,7 @@
             <b>DELL P2419H (1)</b>
             <small>1920×1080 · X −1920</small>
           </div>
-          <div id="scr-2" class="screen-chip" onclick="selectScreen(2)">
+          <div id="scr-2" class="screen-chip active" onclick="selectScreen(2)">
             <b>Built-in Retina</b>
             <small>3024×1964 · X 0</small>
           </div>
@@ -720,8 +814,8 @@
         <div class="workbench">
           <div class="canvas-column">
             <div class="display-menubar">
-              <span id="menubar-screen-label">DELL P2419H (2) · Regular</span>
-              <span id="menubar-coords" class="mono">1920×1050 usable</span>
+              <span id="menubar-screen-label">Built-in Retina Display · Regular</span>
+              <span id="menubar-coords" class="mono">3024×1900 usable</span>
             </div>
             <div id="usable-stage" class="display-usable">
               <div id="node-left" class="zone-node">
@@ -773,6 +867,61 @@
       </div>
     </section>
 
+    <section class="features" id="features">
+      <h2>What Coffer does.</h2>
+      <p class="features-lede">Draw a workspace once, then apply it from the menu bar, a shortcut, the command line, or an agent.</p>
+      <div class="features-grid">
+        <div class="feature-item">
+          <h3>Gapless zones</h3>
+          <p>Zones are laid out as a partition of the screen. No gaps, no overlaps, and the editor shows the coverage as you drag.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Preview, confirm, undo</h3>
+          <p>See what will move before it does. One undo puts every window back where it was.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Opens what is missing</h3>
+          <p>Applying a workspace launches apps that are not running, waits for their windows, then places them.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Every screen at once</h3>
+          <p>Span All arranges each connected display from its own saved workspace in a single step, with a single undo.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Regular and Work desks</h3>
+          <p>One workspace follows the MacBook, another follows the Dell. Displays are matched by UUID after macOS renames them.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Screen shield</h3>
+          <p>Cover a zone or a whole display for privacy without quitting anything underneath.</p>
+        </div>
+        <div class="feature-item">
+          <h3>macOS Focus</h3>
+          <p>Add Coffer as a Focus filter and pick a workspace. Turning that Focus on applies it and can shield the other screens. A workspace can also follow a time of day.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Capture what you have</h3>
+          <p>Arrange your windows by hand, then capture the screen into a new workspace and refine it in the editor.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Sidecar and AirPlay</h3>
+          <p>An iPad on Sidecar or an AirPlay TV is a screen like any other. Give it a workspace and apply it, and windows are shrunk to fit before they move.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Shortcuts and snapping</h3>
+          <p>Snap the focused window to halves and corners, rotate apps across zones, and open the editor from the keyboard.</p>
+        </div>
+        <div class="feature-item">
+          <h3>A command line and MCP</h3>
+          <p><code>coffer apply</code>, <code>span</code> and <code>undo</code> report whether the move worked. Claude Code and Cursor can drive it over MCP.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Idle means idle</h3>
+          <p>No background daemon, no window polling, no analytics. Workspaces are plain JSON files with backups.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="feature">
       <h2>A clamped window pushes its neighbor aside.</h2>
       <p>OrbStack will not shrink below 600px. The planned zone was 480. The next zones shift, so nothing overlaps.</p>
@@ -794,15 +943,15 @@
 
     <section class="feature">
       <h2>One layout, two desks.</h2>
-      <p>Regular follows the MacBook. Work follows the Dell, matched by display UUID after macOS renames the panel.</p>
+      <p>Regular is the MacBook screen alone. Work spans the MacBook and both Dells, each matched by display UUID after macOS renames the panels.</p>
       <div class="frame displays">
         <div class="monitor">
           <b>Regular</b>
-          <small>MacBook · on the road</small>
+          <small>MacBook · built-in only</small>
         </div>
         <div class="monitor on">
           <b>Work</b>
-          <small>DELL P2419H · hardware UUID</small>
+          <small>MacBook + 2 × DELL P2419H · hardware UUID</small>
         </div>
       </div>
     </section>
@@ -825,10 +974,30 @@
   "name": "tria",
   "schemaVersion": 1,
   "zones": [
-    { "id": "zone-left", "app": "OrbStack", "rect": { "x": 0, "width": 0.25 } },
-    { "id": "zone-right", "app": "Safari", "rect": { "x": 0.65, "width": 0.35 } }
+    { "id": "zone-left", "label": "Left", "rect": { "x": 0, "y": 0, "width": 0.25, "height": 1 } },
+    { "id": "zone-right", "label": "Right", "rect": { "x": 0.65, "y": 0, "width": 0.35, "height": 1 } }
+  ],
+  "assignments": [
+    { "zoneID": "zone-left", "app": { "bundleIdentifier": "dev.kdrag0n.MacVirt", "displayName": "OrbStack" } },
+    { "zoneID": "zone-right", "app": { "bundleIdentifier": "com.apple.Safari", "displayName": "Safari" } }
   ]
 }</pre>
+      </div>
+    </section>
+
+    <section class="feature" id="samples">
+      <h2>Start from a sample.</h2>
+      <p>Seven workspaces to import. Each one matches screens by position, not by a display ID, so it fits any Mac. Research and Inbox also come with the app on first launch. Download a file, then choose Import .coffer.json… from the editor's ⋯ menu and swap in your own apps.</p>
+      <div class="frame">
+        <ol class="steps">
+          <li><a href="workspaces/research.coffer.json" download>Research</a> <em>— Safari, Preview and Notes</em></li>
+          <li><a href="workspaces/inbox.coffer.json" download>Inbox</a> <em>— Mail, Calendar and Messages</em></li>
+          <li><a href="workspaces/coding.coffer.json" download>Coding</a> <em>— VS Code, Terminal and Safari</em></li>
+          <li><a href="workspaces/writing.coffer.json" download>Writing</a> <em>— Pages beside Notes</em></li>
+          <li><a href="workspaces/screen-share.coffer.json" download>Screen share</a> <em>— Safari to share, Notes behind a shield</em></li>
+          <li><a href="workspaces/two-screens.coffer.json" download>Two screens</a> <em>— VS Code on main, Safari and Terminal to the left</em></li>
+          <li><a href="workspaces/grid-2x2.coffer.json" download>Grid 2x2</a> <em>— four empty zones</em></li>
+        </ol>
       </div>
     </section>
 
@@ -885,22 +1054,22 @@
 
     <section class="feature" id="pricing">
       <h2 id="early-access">Free for now.</h2>
-      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file.</p>
+      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file. The code is open source under the MIT license, <a href="https://github.com/machugram/coffer">on GitHub</a>.</p>
       <div class="price-list">
         <div class="price-row">
           <b>$0</b>
           <span>Canvas, apply, undo, the titled window list, placement, tether, and AirPlay.</span>
         </div>
       </div>
-      <a class="btn" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a>
+      <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
     </section>
 
     <section class="feature install" id="install">
       <h2>Install the signed app.</h2>
-      <p>Coffer 0.1.0 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
-      <a class="btn" href="https://github.com/machugram/coffer/releases/latest">Download for Mac</a>
+      <p>Coffer 0.1.3 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
+      <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
       <p>The window manager and the agent desk both run from that app. No license file. The same app builds from the repo.</p>
-      <pre>xcodegen generate
+      <pre>scripts/generate-xcodeproj.sh
 xcodebuild -scheme Coffer -destination 'platform=macOS' test
 open build/DerivedData/Build/Products/Debug/Coffer.app
 
@@ -911,7 +1080,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
   <footer>
     <div class="bar">
       <span>Coffer · macOS 14+</span>
-      <span>No telemetry · on-demand Accessibility</span>
+      <span>MIT licensed · <a href="https://github.com/machugram/coffer">Source on GitHub</a> · No telemetry</span>
     </div>
   </footer>
 
@@ -937,7 +1106,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
 
     const studio = {
       profile: 'regular',
-      screenIdx: 0,
+      screenIdx: 2,
       leftSplit: 0.25,
       rightSplit: 0.65,
       clampSim: false,
@@ -954,7 +1123,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
       studio.profile = p;
       document.getElementById('prof-regular').classList.toggle('active', p === 'regular');
       document.getElementById('prof-work').classList.toggle('active', p === 'work');
-      selectScreen(p === 'regular' ? 0 : 2);
+      selectScreen(p === 'regular' ? 2 : 0);
     }
 
     function selectScreen(idx) {
@@ -1033,14 +1202,20 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
         name: "tria",
         schemaVersion: 1,
         setupDisplays: {
-          regularDisplay: { localizedName: studio.screens[0].name, displayUUID: studio.screens[0].uuid },
-          workDisplay: { localizedName: studio.screens[2].name, displayUUID: studio.screens[2].uuid }
+          regularDisplay: { localizedName: studio.screens[2].name, displayUUID: studio.screens[2].uuid },
+          workDisplay: { localizedName: studio.screens[0].name, displayUUID: studio.screens[0].uuid }
         },
         zones: [
-          { id: "zone-left", app: "OrbStack", rect: { x: 0, y: 0, width: Number(studio.leftSplit.toFixed(2)), height: 1.0 } },
-          { id: "zone-3", app: "Obsidian", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
-          { id: "zone-4", app: "Finder", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0.5, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
-          { id: "zone-right", app: "Safari", isScreenBlocked: studio.shieldRight, rect: { x: Number(studio.rightSplit.toFixed(2)), y: 0, width: Number((1 - studio.rightSplit).toFixed(2)), height: 1.0 } }
+          { id: "zone-left", label: "Left", rect: { x: 0, y: 0, width: Number(studio.leftSplit.toFixed(2)), height: 1.0 } },
+          { id: "zone-3", label: "Zone 3", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
+          { id: "zone-4", label: "Zone 4", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0.5, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
+          { id: "zone-right", label: "Right", isScreenBlocked: studio.shieldRight, rect: { x: Number(studio.rightSplit.toFixed(2)), y: 0, width: Number((1 - studio.rightSplit).toFixed(2)), height: 1.0 } }
+        ],
+        assignments: [
+          { zoneID: "zone-left", app: { bundleIdentifier: "dev.kdrag0n.MacVirt", displayName: "OrbStack" } },
+          { zoneID: "zone-3", app: { bundleIdentifier: "md.obsidian", displayName: "Obsidian" } },
+          { zoneID: "zone-4", app: { bundleIdentifier: "com.apple.finder", displayName: "Finder" } },
+          { zoneID: "zone-right", app: { bundleIdentifier: "com.apple.Safari", displayName: "Safari" } }
         ]
       };
       document.getElementById('live-json').textContent = JSON.stringify(jsonObj, null, 2);

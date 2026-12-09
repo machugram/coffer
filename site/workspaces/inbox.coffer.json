@@ -1,0 +1,9 @@
+{
+  "name": "Inbox",
+  "display": "main",
+  "zones": [
+    {"label": "Mail", "rect": [0, 0, 0.6, 1], "app": "Mail", "bundleId": "com.apple.mail"},
+    {"label": "Calendar", "rect": [0.6, 0, 0.4, 0.6], "app": "Calendar", "bundleId": "com.apple.iCal"},
+    {"label": "Messages", "rect": [0.6, 0.6, 0.4, 0.4], "app": "Messages", "bundleId": "com.apple.MobileSMS"}
+  ]
+}

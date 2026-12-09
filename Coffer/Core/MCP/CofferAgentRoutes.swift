@@ -19,15 +19,15 @@ enum CofferAgentRoutes {
             let companionName = param("companionName") ?? companionBundle
             let ratio = param("ratio").flatMap(Double.init) ?? 0.35
             let onRight = (param("right")?.lowercased() != "false")
-            _ = dispatcher.tetherCompanionWindow(
+            return dispatcher.tetherCompanionWindow(
                 anchorApp: AssignedApp(bundleIdentifier: anchorBundle, displayName: anchorName),
                 companionApp: AssignedApp(bundleIdentifier: companionBundle, displayName: companionName),
                 companionOnRight: onRight,
                 companionRatio: ratio
-            )
-            return true
+            ) != nil
 
         case "stage", "coffer_stage_task_workspace":
+            appState.syncConnectedDisplays()
             let taskName = param("name") ?? "Agent Task"
             let rawApps = param("apps") ?? ""
             let apps = rawApps
@@ -42,13 +42,12 @@ enum CofferAgentRoutes {
                     in: appState.connectedDisplaysList
                 )?.reference
             }
-            _ = dispatcher.stageTaskWorkspace(
+            return dispatcher.stageTaskWorkspace(
                 taskName: taskName,
                 apps: apps,
                 onScreen: screenRef,
                 primaryRatio: ratio
-            )
-            return true
+            ) != nil
 
         case "airplay", "tv", "coffer_project_to_airplay_tv":
             let taskName = param("name") ?? "AirPlay TV Workspace"

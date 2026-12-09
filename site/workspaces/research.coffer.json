@@ -1,0 +1,9 @@
+{
+  "name": "Research",
+  "display": "main",
+  "zones": [
+    {"label": "Browser", "rect": [0, 0, 0.5, 1], "app": "Safari", "bundleId": "com.apple.Safari"},
+    {"label": "Reading", "rect": [0.5, 0, 0.5, 0.5], "app": "Preview", "bundleId": "com.apple.Preview"},
+    {"label": "Notes", "rect": [0.5, 0.5, 0.5, 0.5], "app": "Notes", "bundleId": "com.apple.Notes"}
+  ]
+}

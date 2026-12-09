@@ -9,6 +9,8 @@ Named, gapless workspaces for macOS. You draw zones on a canvas, assign apps, an
 
 [![Layout editor for the tria workspace](site/media/canvas.png)](https://coffer.magio.ie)
 
+![Coffer layout editor in use](site/media/coffer-in-use.gif)
+
 [coffer.magio.ie](https://coffer.magio.ie) · Default branch: [`develop`](https://github.com/machugram/coffer/tree/develop)
 
 ## Why it is interesting to read
@@ -34,6 +36,9 @@ Coffer/
 CofferTests/           XCTest unit tests
 scripts/               coffer CLI, coffer-mcp server, build and packaging scripts
 site/                  Static marketing site (Cloudflare Pages)
+site/workspaces/       Sample workspaces offered on the site (.coffer.json)
+site/usage.html        Usage guide
+man/                   Manual page for the coffer command
 ```
 
 ## Window manager and agent desk
@@ -44,6 +49,22 @@ site/                  Static marketing site (Cloudflare Pages)
 | Agent desk | `CofferAgent` | Adds MCP placement (`coffer_build_screen`, tether, stage, AirPlay, titled windows) |
 
 Both are MIT licensed and free to build and run.
+
+## Sample workspaces
+
+The site offers seven workspaces to import, kept in [site/workspaces](site/workspaces). Each one uses screen positions (`main`, `left`) rather than a display ID, so it fits any Mac. Research and Inbox are also bundled in the app: a fresh install starts with them.
+
+| File | Workspace |
+|---|---|
+| `research.coffer.json` | Safari on the left half, Preview and Notes stacked on the right (in the app) |
+| `inbox.coffer.json` | Mail, Calendar and Messages (in the app) |
+| `coding.coffer.json` | VS Code on the left 60%, Terminal and Safari stacked on the right |
+| `writing.coffer.json` | Pages beside Notes, with an 8pt gap |
+| `screen-share.coffer.json` | Safari to share, with Notes marked for the privacy shield |
+| `two-screens.coffer.json` | VS Code on the main screen, Safari and Terminal on the screen to its left |
+| `grid-2x2.coffer.json` | Four empty zones to fill in |
+
+To use one, open the editor's ⋯ menu, choose **Import .coffer.json…** and pick the file. Coffer gives it a new ID and renames it if the name is taken. Change the apps on the canvas afterwards. Do not copy these files into `~/.config/coffer/layouts/`: that folder holds the full saved format, and a file in another format there stops the library from loading.
 
 ## Build from source
 
@@ -64,7 +85,7 @@ open build/DerivedData/Build/Products/Agent/Coffer.app
 
 On first launch, allow Coffer under **System Settings → Privacy & Security → Accessibility**. Without that grant, window titles and placement do not work.
 
-Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). Notarized disk images are on [GitHub Releases](https://github.com/machugram/coffer/releases), and `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds the same source (read [scripts/install.sh](scripts/install.sh) first if you pipe scripts to a shell).
+Signing on a fork is covered in [CONTRIBUTING.md](CONTRIBUTING.md). The notarized disk image is at [Coffer.dmg](https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg) (R2), with a [GitHub Releases](https://github.com/machugram/coffer/releases) mirror. `curl -fsSL https://coffer.magio.ie/install.sh | bash` clones and builds from source (read [scripts/install.sh](scripts/install.sh) first if you pipe scripts to a shell).
 
 ## Tests
 
@@ -116,6 +137,8 @@ scripts/coffer help
 ```
 
 If several copies of Coffer are installed (for example in `/Applications` and in `build/`), set `COFFER_APP=/path/to/Coffer.app` to choose which one receives the command.
+
+The app bundles the tool and its manual page ([man/coffer.1](man/coffer.1)), and the cask in [packaging/coffer.cask.rb](packaging/coffer.cask.rb) links both into the PATH and man path when it is installed. From the disk image, link them once (`sudo mkdir -p /usr/local/bin /usr/local/share/man/man1` first if those folders are missing): `sudo ln -s /Applications/Coffer.app/Contents/Resources/coffer /usr/local/bin/coffer` and `sudo ln -s /Applications/Coffer.app/Contents/Resources/coffer.1 /usr/local/share/man/man1/coffer.1`. From a checkout, use `scripts/coffer` and `man ./man/coffer.1`. The walkthrough for everything else is the [usage guide](https://coffer.magio.ie/usage), kept in [site/usage.html](site/usage.html).
 
 ## Debugging
 

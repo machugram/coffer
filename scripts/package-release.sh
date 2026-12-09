@@ -31,7 +31,7 @@ TEAM_ID="${DEVELOPMENT_TEAM:?set DEVELOPMENT_TEAM to your Apple team id}"
 pick_identity() {
   python3 - "$1" "$TEAM_ID" << 'PY'
 import subprocess, sys
-from email.utils import parsedate_to_datetime
+from datetime import datetime
 prefix, team = sys.argv[1], sys.argv[2]
 text = subprocess.check_output(["security", "find-identity", "-v", "-p", "codesigning"], text=True)
 idents = []
@@ -44,8 +44,8 @@ for line in text.splitlines():
         idents.append((hash_, name))
 best = None
 for hash_, name in idents:
-    pems = subprocess.check_output(["security", "find-certificate", "-a", "-c", name, "-p"])
-    parts = [b"-----BEGIN CERTIFICATE-----" + c for c in pems.split(b"-----BEGIN CERTIFICATE-----") if c.strip()]
+    pems = subprocess.check_output(["security", "find-certificate", "-a", "-c", name, "-p"], text=True)
+    parts = ["-----BEGIN CERTIFICATE-----" + c for c in pems.split("-----BEGIN CERTIFICATE-----") if c.strip()]
     for pem in parts:
         info = subprocess.check_output(["openssl", "x509", "-noout", "-subject", "-dates", "-fingerprint", "-sha1"], input=pem, text=True)
         fp = ou = end = ""
@@ -57,7 +57,7 @@ for hash_, name in idents:
             elif row.startswith("subject="):
                 ou = next((p[3:] for p in row.split("/") if p.startswith("OU=")), "")
         if fp == hash_.upper() and ou == team:
-            when = parsedate_to_datetime(end)
+            when = datetime.strptime(end, "%b %d %H:%M:%S %Y %Z")
             if best is None or when > best[0]:
                 best = (when, hash_)
 if best:
@@ -101,7 +101,7 @@ fi
 SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
 cat > "$DIST/coffer.rb" <<EOF
 cask "coffer" do
-  version "0.1.0"
+  version "0.1.3"
   sha256 "$SHA"
   url "file://$DMG"
   name "Coffer"
@@ -109,6 +109,8 @@ cask "coffer" do
   homepage "https://github.com/machugram/coffer"
   depends_on macos: ">= :sonoma"
   app "Coffer.app"
+  binary "#{appdir}/Coffer.app/Contents/Resources/coffer"
+  manpage "#{appdir}/Coffer.app/Contents/Resources/coffer.1"
 end
 EOF
 

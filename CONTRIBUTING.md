@@ -66,4 +66,4 @@ The Test workflow runs these on every pull request.
 
 Copy `.env.example` to `.env` for local signing and packaging. Do not commit `.env`; every value in the example is a placeholder.
 
-The Sign develop workflow runs only on the upstream repository, and only when App Store Connect secrets are present. Forks skip it. The notarized disk image is never committed: the workflow attaches it to the GitHub release for the version in `project.yml`.
+Notarized releases are cut on a Mac with an Xcode Apple ID that has **Cloud Managed Developer ID**, then notarized with the App Store Connect `.p8` and uploaded to the public R2 object (`Coffer.dmg`). The **Sign develop** workflow is manual (`workflow_dispatch`) for a self-hosted runner that already has that Xcode session; it is not run on every push. GitHub Releases stay as a mirror. The disk image is never committed to git.

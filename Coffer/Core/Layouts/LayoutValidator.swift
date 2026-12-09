@@ -3,6 +3,7 @@ import Foundation
 enum LayoutValidationError: Error, Equatable, LocalizedError, Sendable {
     case unsupportedSchemaVersion(Int)
     case emptyLayoutID
+    case duplicateLayoutID(String)
     case emptyLayoutName
     case noZones
     case duplicateZoneID(String)
@@ -21,6 +22,8 @@ enum LayoutValidationError: Error, Equatable, LocalizedError, Sendable {
             return "Unsupported layout schema version \(version)."
         case .emptyLayoutID:
             return "Layout ID cannot be empty."
+        case .duplicateLayoutID(let id):
+            return "Duplicate layout ID '\(id)'."
         case .emptyLayoutName:
             return "Layout name cannot be empty."
         case .noZones:

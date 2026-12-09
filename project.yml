@@ -25,10 +25,24 @@ targets:
     platform: macOS
     sources:
       - path: Coffer
+      # The command line tool and its manual page. The cask links them into the PATH and man path.
+      - path: scripts/coffer
+        type: file
+        buildPhase: resources
+      - path: man/coffer.1
+        type: file
+        buildPhase: resources
       - path: scripts/coffer-mcp
         type: file
         buildPhase: resources
       - path: scripts/coffer-mcp-agent
+        type: file
+        buildPhase: resources
+      # First-launch starter workspaces, shared with the site's sample downloads.
+      - path: site/workspaces/research.coffer.json
+        type: file
+        buildPhase: resources
+      - path: site/workspaces/inbox.coffer.json
         type: file
         buildPhase: resources
     settings:
@@ -37,8 +51,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos
         INFOPLIST_FILE: Coffer/App/Info.plist
         GENERATE_INFOPLIST_FILE: false
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.3"
+        CURRENT_PROJECT_VERSION: "4"
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         CODE_SIGN_ENTITLEMENTS: Coffer/App/Coffer.entitlements
         # Defaults come from scripts/generate-xcodeproj.sh. Forks: export
@@ -67,6 +81,7 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) COFFER_AGENT"
     dependencies:
       - sdk: Carbon.framework
+      - sdk: AppIntents.framework
 
   CofferTests:
     type: bundle.unit-test

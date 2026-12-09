@@ -246,4 +246,33 @@ final class ZonePartitionEngineTests: XCTestCase {
         XCTAssertEqual(ZonePartitionEngine.zoneID(atNormalizedX: 1, y: 1, in: stack), "zone-bottom-right")
         XCTAssertNil(ZonePartitionEngine.zoneID(atNormalizedX: -0.1, y: 0.5, in: stack))
     }
+
+    func testApplyPresetPreservesWindowTitleHintsAndLaunchTargets() throws {
+        var layout = SavedLayout.starterTwoColumn()
+        let cursor = AssignedApp(bundleIdentifier: "com.todesktop.230313mzl4w4u92", displayName: "Cursor")
+        ZonePartitionEngine.assignApp(
+            cursor,
+            toZone: "zone-left",
+            windowTitleHint: "door",
+            launchTarget: "~/Projects/door",
+            in: &layout
+        )
+        ZonePartitionEngine.assignApp(
+            cursor,
+            toZone: "zone-right",
+            windowTitleHint: "api",
+            launchTarget: "~/Projects/api",
+            in: &layout
+        )
+
+        ZonePartitionEngine.applyPreset(.threeColumns, to: &layout)
+
+        XCTAssertNoThrow(try LayoutValidator.validate(layout))
+        let first = try XCTUnwrap(ZonePartitionEngine.assignment(forZone: "zone-1", in: layout))
+        let second = try XCTUnwrap(ZonePartitionEngine.assignment(forZone: "zone-2", in: layout))
+        XCTAssertEqual(first.windowTitleHint, "door")
+        XCTAssertEqual(first.launchTarget, "~/Projects/door")
+        XCTAssertEqual(second.windowTitleHint, "api")
+        XCTAssertEqual(second.launchTarget, "~/Projects/api")
+    }
 }

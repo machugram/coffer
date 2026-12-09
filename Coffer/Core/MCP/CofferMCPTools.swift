@@ -25,6 +25,7 @@ extension CofferMCPDispatcher {
         let clampedCompanion = min(0.70, max(0.20, (companionRatio * 100).rounded() / 100))
         let anchorRatio = 1.0 - clampedCompanion
 
+        appState.syncConnectedDisplays()
         let windows = appState.windowManager.enumerateEligibleWindows(
             bundleIdentifiers: [anchorApp.bundleIdentifier, companionApp.bundleIdentifier]
         )

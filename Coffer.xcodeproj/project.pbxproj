@@ -11,24 +11,30 @@
 		14A0B7EE524E044E2EA8E991 /* ShortcutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC0AD132E1C28D5CBB0E1C22 /* ShortcutValidator.swift */; };
 		1A4831E774C72F74E1CE2927 /* WindowManaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6265C069FD174E3A9C43F15C /* WindowManaging.swift */; };
 		1AF01AFC5D5DBBD3D38B851C /* ApplicationsFolderMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B0E5D15EEB784B0CF6C528 /* ApplicationsFolderMove.swift */; };
+		1E02491783031CF91F326196 /* coffer.1 in Resources */ = {isa = PBXBuildFile; fileRef = C967F46515C1DEE8EF8E1CA9 /* coffer.1 */; };
 		24040CC93015FC10069DEDED /* LayoutValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A36275CA129EA245C39A855 /* LayoutValidator.swift */; };
 		2AFBEEEA8AC6B643F2F37DD0 /* CofferConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE99607CD65143FA1DA3138E /* CofferConfigStore.swift */; };
+		2BF709412992FA34F5CF7939 /* research.coffer.json in Resources */ = {isa = PBXBuildFile; fileRef = 91F359768D5EBC06BE199B11 /* research.coffer.json */; };
 		374428608C0DED08339399D6 /* CofferAgentRouteStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF74B13C7A0DD87BD0CCC2B0 /* CofferAgentRouteStub.swift */; };
 		474694DD89ECA14507829DF7 /* EditorWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = A68D99B4DBA7F305FADF7D3E /* EditorWalkthrough.swift */; };
 		58748F270872D02A1BF29275 /* ApplyPreflightUndoAndShortcutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BBB7A33EC6A6F1563229BB3 /* ApplyPreflightUndoAndShortcutTests.swift */; };
 		5946BD14D0C48F2F44CA6BE6 /* ScreenArrangementCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C887C1DFE1AA1B55A6B6AD1E /* ScreenArrangementCapture.swift */; };
 		62D8D9BEA26A0D96B4F307C0 /* coffer-mcp-agent in Resources */ = {isa = PBXBuildFile; fileRef = 5B6ABABD9FF7F5A72EAB60D5 /* coffer-mcp-agent */; };
 		645BDB33A4FF6433D301C137 /* CofferApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2743A291D5ACB5E80F075C /* CofferApp.swift */; };
+		658CBE640439E3E42BA5A82D /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 432EAC901F318F4567BB3D2B /* AppIntents.framework */; };
 		685A3B2D3C5ED0AD74F55AE6 /* LayoutEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C6A7D171A73DC987DB50D8 /* LayoutEditorView.swift */; };
 		6DE944815BE54D0B3C3DBB92 /* ScreenOverlayPreviewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC9359005C530865FA781F6D /* ScreenOverlayPreviewController.swift */; };
 		6E60E55F666A5D65B287A26A /* LayoutApplyCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF98EB825A011BEBCF10C4C3 /* LayoutApplyCoordinator.swift */; };
 		6FF47063267191098B488E12 /* QuickPlacementPickerSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BCE71A8955EB6C21F13242D /* QuickPlacementPickerSheetView.swift */; };
 		704D7847A212F7754845DF28 /* CofferURLCommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06998F7A6FCF6C171B3FA0E /* CofferURLCommandRouter.swift */; };
+		74CA6D7A4FB09D37B9D6E438 /* CofferFocusFilterIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FED58F1F949A88B446021A7 /* CofferFocusFilterIntent.swift */; };
 		804887FE9F48828DE342C862 /* CofferAgentRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F205747D2BC87AEDF7FAD93 /* CofferAgentRoutes.swift */; };
+		8A279B1F1B0A75894F299239 /* inbox.coffer.json in Resources */ = {isa = PBXBuildFile; fileRef = 2A7A1374580C09620C5F293C /* inbox.coffer.json */; };
 		8AAA5E7AF94E9AD18575E083 /* coffer-mcp in Resources */ = {isa = PBXBuildFile; fileRef = AD2BC6D4669740B5DD7AD877 /* coffer-mcp */; };
 		8AEDF8F1EFA2A7DB544E2A7C /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BC3B6F531004DB3D387129C6 /* Carbon.framework */; };
 		8E3C22A0C6FC32D77421F4C6 /* GlobalHotkeyCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D0F37BDB22373103D1C692B /* GlobalHotkeyCenter.swift */; };
 		91FA4886DAC69FE6290EA5D3 /* QuickActionsPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFB1DD410DFF7BD5088A54EB /* QuickActionsPopover.swift */; };
+		9EDCD8D3F5A821C0D3C7CE70 /* coffer in Resources */ = {isa = PBXBuildFile; fileRef = CD8430F735DB26DEFCE28B58 /* coffer */; };
 		AA3BA0644D60CB58F73F8EE9 /* ScreenBlockerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767D90D176868054C87DFB54 /* ScreenBlockerController.swift */; };
 		AA9720E8B7822DCAE6062E04 /* AppIconProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA82102C02AE1F18DF416527 /* AppIconProvider.swift */; };
 		AB6A30C5D8624ABC727260BB /* ApplicationsFolderMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827D19341BD67AD4F18D544F /* ApplicationsFolderMoveTests.swift */; };
@@ -70,9 +76,11 @@
 		21C8568229F01B45730DF46F /* AccessibilityPermissionBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityPermissionBannerView.swift; sourceTree = "<group>"; };
 		22097AC92A12160A9A93154A /* ZonePartitionEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZonePartitionEngineTests.swift; sourceTree = "<group>"; };
 		27AB0D309C7E71A606F5DF25 /* CofferMCPTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferMCPTools.swift; sourceTree = "<group>"; };
+		2A7A1374580C09620C5F293C /* inbox.coffer.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = inbox.coffer.json; sourceTree = "<group>"; };
 		2BBB7A33EC6A6F1563229BB3 /* ApplyPreflightUndoAndShortcutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplyPreflightUndoAndShortcutTests.swift; sourceTree = "<group>"; };
 		2BCE71A8955EB6C21F13242D /* QuickPlacementPickerSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickPlacementPickerSheetView.swift; sourceTree = "<group>"; };
 		3D0F37BDB22373103D1C692B /* GlobalHotkeyCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkeyCenter.swift; sourceTree = "<group>"; };
+		432EAC901F318F4567BB3D2B /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		45F7CCDD924F790588587676 /* Coffer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Coffer.entitlements; sourceTree = "<group>"; };
 		466DF91BFA7E3BB6C9B4F0D5 /* CofferLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferLog.swift; sourceTree = "<group>"; };
 		4A8796CCE276B8DE1027AE30 /* CofferTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CofferTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -86,7 +94,9 @@
 		8F205747D2BC87AEDF7FAD93 /* CofferAgentRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferAgentRoutes.swift; sourceTree = "<group>"; };
 		9084682D0D9319E5307132B2 /* CofferFreeRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferFreeRoutes.swift; sourceTree = "<group>"; };
 		91B0E5D15EEB784B0CF6C528 /* ApplicationsFolderMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsFolderMove.swift; sourceTree = "<group>"; };
+		91F359768D5EBC06BE199B11 /* research.coffer.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = research.coffer.json; sourceTree = "<group>"; };
 		9A36275CA129EA245C39A855 /* LayoutValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValidator.swift; sourceTree = "<group>"; };
+		9FED58F1F949A88B446021A7 /* CofferFocusFilterIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferFocusFilterIntent.swift; sourceTree = "<group>"; };
 		A68D99B4DBA7F305FADF7D3E /* EditorWalkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorWalkthrough.swift; sourceTree = "<group>"; };
 		A855EE62DFC0B2EB642C6DC0 /* ZonePartitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZonePartitionEngine.swift; sourceTree = "<group>"; };
 		AA82102C02AE1F18DF416527 /* AppIconProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconProvider.swift; sourceTree = "<group>"; };
@@ -100,6 +110,8 @@
 		C06998F7A6FCF6C171B3FA0E /* CofferURLCommandRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CofferURLCommandRouter.swift; sourceTree = "<group>"; };
 		C8081196B30ED819633B950F /* WindowManagementAndFeaturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagementAndFeaturesTests.swift; sourceTree = "<group>"; };
 		C887C1DFE1AA1B55A6B6AD1E /* ScreenArrangementCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenArrangementCapture.swift; sourceTree = "<group>"; };
+		C967F46515C1DEE8EF8E1CA9 /* coffer.1 */ = {isa = PBXFileReference; lastKnownFileType = text.man; path = coffer.1; sourceTree = "<group>"; };
+		CD8430F735DB26DEFCE28B58 /* coffer */ = {isa = PBXFileReference; path = coffer; sourceTree = "<group>"; };
 		D0A9933C5E3756F7D09C3767 /* LayoutValidationAndStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValidationAndStoreTests.swift; sourceTree = "<group>"; };
 		DC0AD132E1C28D5CBB0E1C22 /* ShortcutValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutValidator.swift; sourceTree = "<group>"; };
 		DC9359005C530865FA781F6D /* ScreenOverlayPreviewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenOverlayPreviewController.swift; sourceTree = "<group>"; };
@@ -118,6 +130,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8AEDF8F1EFA2A7DB544E2A7C /* Carbon.framework in Frameworks */,
+				658CBE640439E3E42BA5A82D /* AppIntents.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -141,6 +154,14 @@
 				F04204B7D78E5FD05CDA8D03 /* Assets.xcassets */,
 			);
 			path = Coffer;
+			sourceTree = "<group>";
+		};
+		4AFF5EA96F87A9CBE4829A71 /* man */ = {
+			isa = PBXGroup;
+			children = (
+				C967F46515C1DEE8EF8E1CA9 /* coffer.1 */,
+			);
+			path = man;
 			sourceTree = "<group>";
 		};
 		4BF9F91BB29C09A488DE4799 /* Feedback */ = {
@@ -189,12 +210,30 @@
 			path = MCP;
 			sourceTree = "<group>";
 		};
+		88961150AF4C305C895603A8 /* workspaces */ = {
+			isa = PBXGroup;
+			children = (
+				2A7A1374580C09620C5F293C /* inbox.coffer.json */,
+				91F359768D5EBC06BE199B11 /* research.coffer.json */,
+			);
+			path = workspaces;
+			sourceTree = "<group>";
+		};
 		8B20CB18E47339EC5D50E8CE /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				432EAC901F318F4567BB3D2B /* AppIntents.framework */,
 				BC3B6F531004DB3D387129C6 /* Carbon.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		9237D113E9F9BE36453DD0BD /* site */ = {
+			isa = PBXGroup;
+			children = (
+				88961150AF4C305C895603A8 /* workspaces */,
+			);
+			path = site;
 			sourceTree = "<group>";
 		};
 		9B4573215C630AFB8293C180 /* App */ = {
@@ -224,7 +263,9 @@
 			children = (
 				39257EE570E731FB898A5CB5 /* Coffer */,
 				FDA5B25457D72BBE047A1CB4 /* CofferTests */,
+				4AFF5EA96F87A9CBE4829A71 /* man */,
 				ECB9FEC4FE667876D03810AE /* scripts */,
+				9237D113E9F9BE36453DD0BD /* site */,
 				8B20CB18E47339EC5D50E8CE /* Frameworks */,
 				A6CF478643ED27F7ABC04462 /* Products */,
 			);
@@ -250,6 +291,7 @@
 		B5241709C1BA5F1B0EC50658 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				D1F416B20FA639A919223997 /* Focus */,
 				5893738DDC9D0E09F4CE9DAC /* Layouts */,
 				9E5127392981FDDAFF18D6E8 /* Logging */,
 				76DE7A31D45CE9538B0E7E3A /* MCP */,
@@ -280,6 +322,14 @@
 			path = LayoutEditor;
 			sourceTree = "<group>";
 		};
+		D1F416B20FA639A919223997 /* Focus */ = {
+			isa = PBXGroup;
+			children = (
+				9FED58F1F949A88B446021A7 /* CofferFocusFilterIntent.swift */,
+			);
+			path = Focus;
+			sourceTree = "<group>";
+		};
 		EB1531662020ACA337010F33 /* Features */ = {
 			isa = PBXGroup;
 			children = (
@@ -294,6 +344,7 @@
 		ECB9FEC4FE667876D03810AE /* scripts */ = {
 			isa = PBXGroup;
 			children = (
+				CD8430F735DB26DEFCE28B58 /* coffer */,
 				AD2BC6D4669740B5DD7AD877 /* coffer-mcp */,
 				5B6ABABD9FF7F5A72EAB60D5 /* coffer-mcp-agent */,
 			);
@@ -398,8 +449,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				C6DC443518325AB3B68B4B1E /* Assets.xcassets in Resources */,
+				9EDCD8D3F5A821C0D3C7CE70 /* coffer in Resources */,
 				8AAA5E7AF94E9AD18575E083 /* coffer-mcp in Resources */,
 				62D8D9BEA26A0D96B4F307C0 /* coffer-mcp-agent in Resources */,
+				1E02491783031CF91F326196 /* coffer.1 in Resources */,
+				8A279B1F1B0A75894F299239 /* inbox.coffer.json in Resources */,
+				2BF709412992FA34F5CF7939 /* research.coffer.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -432,6 +487,7 @@
 				804887FE9F48828DE342C862 /* CofferAgentRoutes.swift in Sources */,
 				645BDB33A4FF6433D301C137 /* CofferApp.swift in Sources */,
 				2AFBEEEA8AC6B643F2F37DD0 /* CofferConfigStore.swift in Sources */,
+				74CA6D7A4FB09D37B9D6E438 /* CofferFocusFilterIntent.swift in Sources */,
 				BF1E6B04A050BA8CAA9C2C12 /* CofferFreeMCP.swift in Sources */,
 				ECA335B8C0635C456E4FE650 /* CofferFreeRoutes.swift in Sources */,
 				D83EF9993A075E95F3FFEA4B /* CofferLog.swift in Sources */,
@@ -560,14 +616,14 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = "CofferMCPTools.swift CofferAgentRoutes.swift";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Coffer/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.macos;
 				PRODUCT_NAME = Coffer;
 				SDKROOT = macosx;
@@ -608,13 +664,13 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Coffer/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.macos;
 				PRODUCT_NAME = Coffer;
 				SDKROOT = macosx;
@@ -656,14 +712,14 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				EXCLUDED_SOURCE_FILE_NAMES = "CofferMCPTools.swift CofferAgentRoutes.swift";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Coffer/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.macos;
 				PRODUCT_NAME = Coffer;
 				SDKROOT = macosx;
@@ -886,13 +942,13 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Coffer/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = app.coffer.macos;
 				PRODUCT_NAME = Coffer;
 				SDKROOT = macosx;

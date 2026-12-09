@@ -1,0 +1,8 @@
+{
+  "name": "Screen share",
+  "display": "main",
+  "zones": [
+    {"label": "Shared", "rect": [0, 0, 0.7, 1], "app": "Safari", "bundleId": "com.apple.Safari"},
+    {"label": "Private notes", "rect": [0.7, 0, 0.3, 1], "app": "Notes", "bundleId": "com.apple.Notes", "blocked": true}
+  ]
+}

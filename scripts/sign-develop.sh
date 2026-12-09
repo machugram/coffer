@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Archive the agent desk, export it with the cloud-managed Developer ID, notarize, and
-# write dist/Coffer.dmg and dist/Coffer.dmg.sha256 (also site/Coffer.dmg unless
-# COFFER_SKIP_SITE_COPY=1). GitHub Actions supplies the App Store Connect API key.
+# write dist/Coffer.dmg and dist/Coffer.dmg.sha256. The site links the public R2 copy,
+# so nothing goes into site/. GitHub Actions supplies the App Store Connect API key.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,7 +10,8 @@ cd "$root"
 : "${APP_STORE_CONNECT_KEY_ID:?Set APP_STORE_CONNECT_KEY_ID}"
 : "${APP_STORE_CONNECT_ISSUER_ID:?Set APP_STORE_CONNECT_ISSUER_ID}"
 : "${APP_STORE_CONNECT_API_KEY:?Set APP_STORE_CONNECT_API_KEY}"
-: "${DEVELOPMENT_TEAM:?Set DEVELOPMENT_TEAM to your Apple team id}"
+# Default matches project.yml / WONCHUNII LTD. Override with DEVELOPMENT_TEAM for forks.
+DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-GQQ72H5W85}"
 export DEVELOPMENT_TEAM
 
 work="${RUNNER_TEMP:-$(mktemp -d)}"
@@ -26,18 +27,15 @@ chmod 600 "$key_file"
 
 "$root/scripts/generate-xcodeproj.sh"
 
-# The project pins a local Apple Development certificate. This runner does not have it.
-# Ad-hoc sign the archive, then exportArchive applies the cloud-managed Developer ID.
+# Archive ad-hoc, then export with automatic Developer ID. Prefer a logged-in Xcode
+# Apple ID that has Cloud Managed Developer ID (API-key auth alone cannot mint it).
+# Fall back to the App Store Connect key only when no local session can export.
 xcodebuild \
   -project Coffer.xcodeproj \
   -scheme CofferAgent \
   -configuration AgentRelease \
   -destination 'generic/platform=macOS' \
   -archivePath "$work/Coffer.xcarchive" \
-  -allowProvisioningUpdates \
-  -authenticationKeyPath "$key_file" \
-  -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" \
-  -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
   archive \
   CODE_SIGN_STYLE=Manual \
   "CODE_SIGN_IDENTITY=-" \
@@ -59,15 +57,30 @@ cat > "$work/ExportOptions.plist" << EOF
 </plist>
 EOF
 
+export_log="$work/export.log"
+set +e
 xcodebuild \
   -exportArchive \
   -archivePath "$work/Coffer.xcarchive" \
   -exportPath "$work/export" \
   -exportOptionsPlist "$work/ExportOptions.plist" \
   -allowProvisioningUpdates \
-  -authenticationKeyPath "$key_file" \
-  -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" \
-  -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+  >"$export_log" 2>&1
+export_status=$?
+set -e
+if [[ "$export_status" -ne 0 ]]; then
+  echo "Xcode session export failed; retrying with App Store Connect API key." >&2
+  cat "$export_log" >&2 || true
+  xcodebuild \
+    -exportArchive \
+    -archivePath "$work/Coffer.xcarchive" \
+    -exportPath "$work/export" \
+    -exportOptionsPlist "$work/ExportOptions.plist" \
+    -allowProvisioningUpdates \
+    -authenticationKeyPath "$key_file" \
+    -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" \
+    -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+fi
 
 app="$work/export/Coffer.app"
 details="$(codesign -dv --verbose=4 "$app" 2>&1)"
@@ -121,11 +134,6 @@ hdiutil detach "$mount" >/dev/null
 mkdir -p dist
 cp "$dmg" dist/Coffer.dmg
 (cd dist && shasum -a 256 Coffer.dmg > Coffer.dmg.sha256)
-if [[ "${COFFER_SKIP_SITE_COPY:-0}" != "1" ]]; then
-  mkdir -p site
-  cp "$dmg" site/Coffer.dmg
-  echo "Wrote site/Coffer.dmg"
-fi
 rm -f "$key_file"
 echo "Wrote dist/Coffer.dmg"
 cat dist/Coffer.dmg.sha256
