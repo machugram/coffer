@@ -1,0 +1,206 @@
+.TH COFFER 1 "2026-12-09" "Coffer 0.1.2" "User Commands"
+.SH NAME
+coffer \- send commands to the running Coffer app and report whether they worked
+.SH SYNOPSIS
+.B coffer apply
+.RB [ \fIname\fP ]
+.RB [ regular | work ]
+.RB [ \-\-no\-launch ]
+.br
+.B coffer span
+.RB [ regular | work ]
+.RB [ \-\-no\-launch ]
+.br
+.B coffer rotate
+.br
+.B coffer snap
+.I placement
+.br
+.B coffer shield
+.RB [ on | off | toggle ]
+.br
+.B coffer undo
+.br
+.B coffer help
+.PP
+Any command also accepts
+.BR \-\-no\-wait .
+.SH DESCRIPTION
+.B coffer
+is the command line companion to Coffer, the macOS workspace manager.
+It turns its arguments into a
+.B coffer://
+URL, hands the URL to the running app, and waits for the receipt Coffer writes when it has finished.
+The exit status therefore says whether Coffer did the thing, not just whether the command was sent.
+.PP
+Coffer must be installed and must have been opened at least once, so that it has created its command token and has Accessibility access.
+Nothing runs in the background: Coffer moves windows only when a command asks it to.
+.SH COMMANDS
+.TP
+.BR apply " [" \fIname\fP "] [" regular | work "] [" \-\-no\-launch ]
+Apply a saved workspace.
+With no
+.IR name ,
+apply the workspace that is currently selected in Coffer.
+Quote names that contain spaces.
+Apps that are not running are opened and their windows awaited, unless
+.B \-\-no\-launch
+is given.
+.B \-\-launch
+(or
+.BR \-l )
+states the default explicitly.
+.TP
+.BR span " [" regular | work "] [" \-\-no\-launch ]
+Arrange every connected display at once, giving each display a saved workspace that has apps assigned.
+This needs workspaces with assigned apps for at least two connected displays.
+Missing apps are opened unless
+.B \-\-no\-launch
+is given.
+.TP
+.B rotate
+Rotate the apps clockwise across the zones of the current workspace and apply the result.
+.TP
+.BI snap " placement"
+Snap the focused window.
+.I placement
+is one of
+.BR leftHalf ,
+.BR rightHalf ,
+.BR centered ,
+.BR topHalf ,
+.BR bottomHalf ,
+.BR topLeft ,
+.BR topRight ,
+.BR bottomLeft ,
+and
+.BR bottomRight .
+With no placement,
+.B leftHalf
+is used.
+.TP
+.BR shield " [" on | off | toggle ]
+Turn the screen shield on or off.
+With no argument it toggles.
+.TP
+.B undo
+Restore the window positions saved before the last apply.
+.TP
+.B help
+Print the command summary.
+.B \-h
+and
+.B \-\-help
+do the same.
+.SH OPTIONS
+.TP
+.B \-\-no\-wait
+Send the command and return at once without waiting for Coffer's receipt.
+The exit status then only says the command was handed over.
+.TP
+.BR regular ", " work
+The setup profile for
+.B apply
+and
+.BR span .
+Regular is meant for a laptop or home setup and Work for a desk with several monitors:
+a workspace can route to different displays in each.
+The profile is separate from workspace modes, which are chosen in the app.
+.SH ENVIRONMENT
+.TP
+.B COFFER_APP
+Path of the
+.B Coffer.app
+that should receive the command.
+Set it when several copies are installed, for example in
+.I /Applications
+and in a build folder.
+.TP
+.B COFFER_CONFIG_DIR
+Folder that holds Coffer's configuration.
+Defaults to
+.IR ~/.config/coffer .
+.SH FILES
+.TP
+.I ~/.config/coffer/mcp.token
+The secret each command must carry.
+Coffer creates it on first launch and rejects commands without it.
+.TP
+.I ~/.config/coffer/command\-results/
+Receipts.
+.B coffer
+waits for the receipt named after its request ID, reads it, and deletes it.
+.TP
+.I ~/.config/coffer/layouts/
+Saved workspaces.
+Use the editor's Import command rather than copying exported
+.I .coffer.json
+files here.
+.SH EXIT STATUS
+.TP
+.B 0
+Coffer completed the command.
+.TP
+.B 1
+Coffer answered and reported a failure.
+The reason is printed to standard error.
+.TP
+.B 2
+Bad usage: a missing or unknown command, an unknown option, or an argument that does not fit.
+.TP
+.B 3
+Coffer did not answer.
+The token is missing, the command could not be handed over, or no receipt arrived within 10 seconds
+(40 seconds for
+.BR apply ,
+.B span
+and
+.BR rotate ,
+which may open apps).
+Check that Coffer is running and has Accessibility access.
+.SH EXAMPLES
+Apply a workspace and open any apps it needs:
+.PP
+.RS
+.nf
+coffer apply "Main + stack"
+.fi
+.RE
+.PP
+Place only the windows that are already open:
+.PP
+.RS
+.nf
+coffer apply tria \-\-no\-launch
+.fi
+.RE
+.PP
+Snap the focused window to the right half, then undo the last apply:
+.PP
+.RS
+.nf
+coffer snap rightHalf
+coffer undo
+.fi
+.RE
+.PP
+Use the exit status in a script:
+.PP
+.RS
+.nf
+coffer apply Research || echo "Coffer could not apply Research" >&2
+.fi
+.RE
+.SH SEE ALSO
+The
+.B coffer://
+URL commands behind this tool are listed in the project README, along with the MCP server for agents.
+.PP
+Project home:
+https://coffer.magio.ie
+.PP
+Usage guide:
+https://coffer.magio.ie/usage
+.SH BUGS
+Report problems at
+https://github.com/machugram/coffer/issues.
