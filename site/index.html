@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Coffer — Spatial workspaces for macOS</title>
   <meta name="description" content="Named multi-app layouts on a gapless canvas. Apply reads the real Accessibility frame before it moves anything." />
+  <link rel="canonical" href="https://coffer.magio.ie/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Coffer" />
+  <meta property="og:title" content="Coffer — Spatial workspaces for macOS" />
+  <meta property="og:description" content="Named multi-app layouts on a gapless canvas. Every window move is previewed, confirmed and undoable." />
+  <meta property="og:url" content="https://coffer.magio.ie/" />
+  <meta property="og:image" content="https://coffer.magio.ie/media/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Coffer layout editor showing a three-zone workspace" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Coffer — Spatial workspaces for macOS" />
+  <meta name="twitter:description" content="Named multi-app layouts on a gapless canvas. Every window move is previewed, confirmed and undoable." />
+  <meta name="twitter:image" content="https://coffer.magio.ie/media/og.png" />
   <meta name="theme-color" id="theme-color" content="#2c2826" />
   <link rel="stylesheet" href="https://fonts.bunny.net/css?family=geist:400,500,600" />
   <script>
@@ -187,7 +201,7 @@
       text-wrap: pretty;
     }
 
-    .hero-actions { margin: 1.25rem 0 0; }
+    .hero-actions { margin: 1.25rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
     @media (min-width: 640px) {
       .lede { font-size: 1rem; }
@@ -251,6 +265,13 @@
       border: 0;
       font-weight: 500;
       cursor: pointer;
+    }
+
+    .btn.quiet {
+      background: var(--secondary);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      padding: 0 0.9rem;
     }
 
     .app-frame {
@@ -549,6 +570,76 @@
     .steps li { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.45; }
     .steps em { font-style: normal; color: var(--muted-foreground); }
 
+    .features {
+      max-width: 64rem;
+      margin: 0 auto;
+      padding: 3rem 1rem 1rem;
+    }
+
+    .features h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+
+    @media (min-width: 640px) {
+      .features { padding: 4rem 1rem 2rem; }
+      .features h2 { font-size: 1.5rem; }
+    }
+
+    .features-lede {
+      margin: 0 0 1.75rem;
+      max-width: 36rem;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.6;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--frame-radius);
+      overflow: hidden;
+    }
+
+    @media (max-width: 900px) {
+      .features-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 560px) {
+      .features-grid { grid-template-columns: 1fr; }
+    }
+
+    .feature-item {
+      padding: 1.25rem;
+      background: var(--background);
+    }
+
+    .feature-item h3 {
+      margin: 0 0 0.4rem;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.35;
+    }
+
+    .feature-item p {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1.55;
+    }
+
+    .feature-item code {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+    }
+
     .notes {
       max-width: var(--site-content-width);
       margin: 0 auto;
@@ -659,9 +750,11 @@
         <a class="brand" href="#top">Coffer</a>
         <nav>
           <a href="#studio">Studio</a>
+          <a href="#features">Features</a>
           <a href="#notes">Notes</a>
           <a href="#pricing">Free</a>
           <a href="#install">Install</a>
+          <a href="https://github.com/machugram/coffer">GitHub</a>
           <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
         </nav>
       </div>
@@ -678,7 +771,7 @@
         <p class="wordmark">Coffer</p>
         <h1>Stop throwing windows.<br />Own the workspace.</h1>
         <p class="lede">Named multi-app layouts on a gapless canvas. The file is JSON, and apply reads the real Accessibility frame before it moves anything.</p>
-        <p class="hero-actions"><a class="btn" href="https://pub-37e16769815f488ba73be54a7d7aed98.r2.dev/Coffer.dmg">Download for Mac</a></p>
+        <p class="hero-actions"><a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a> <a class="btn quiet" href="https://github.com/machugram/coffer">Open source on GitHub</a></p>
       </div>
     </section>
 
@@ -769,6 +862,61 @@
               <span>Sorted keys · schema v1</span>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="features" id="features">
+      <h2>What Coffer does.</h2>
+      <p class="features-lede">Draw a workspace once, then apply it from the menu bar, a shortcut, the command line, or an agent.</p>
+      <div class="features-grid">
+        <div class="feature-item">
+          <h3>Gapless zones</h3>
+          <p>Zones are laid out as a partition of the screen. No gaps, no overlaps, and the editor shows the coverage as you drag.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Preview, confirm, undo</h3>
+          <p>See what will move before it does. One undo puts every window back where it was.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Opens what is missing</h3>
+          <p>Applying a workspace launches apps that are not running, waits for their windows, then places them.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Every screen at once</h3>
+          <p>Span All arranges each connected display from its own saved workspace in a single step, with a single undo.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Regular and Work desks</h3>
+          <p>One workspace follows the MacBook, another follows the Dell. Displays are matched by UUID after macOS renames them.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Screen shield</h3>
+          <p>Cover a zone or a whole display for privacy without quitting anything underneath.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Focus modes</h3>
+          <p>Bind a workspace to Work, Deep Work, Do Not Disturb, Personal or Evening, with a time of day. Starting a mode applies it, switches the desk, and can raise the shield.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Capture what you have</h3>
+          <p>Arrange your windows by hand, then capture the screen into a new workspace and refine it in the editor.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Sidecar and AirPlay</h3>
+          <p>An iPad on Sidecar or an AirPlay TV is a screen like any other. Give it a workspace and apply it, and windows are shrunk to fit before they move.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Shortcuts and snapping</h3>
+          <p>Snap the focused window to halves and corners, rotate apps across zones, and open the editor from the keyboard.</p>
+        </div>
+        <div class="feature-item">
+          <h3>A command line and MCP</h3>
+          <p><code>coffer apply</code>, <code>span</code> and <code>undo</code> report whether the move worked. Claude Code and Cursor can drive it over MCP.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Idle means idle</h3>
+          <p>No background daemon, no window polling, no analytics. Workspaces are plain JSON files with backups.</p>
         </div>
       </div>
     </section>
@@ -905,20 +1053,20 @@
 
     <section class="feature" id="pricing">
       <h2 id="early-access">Free for now.</h2>
-      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file.</p>
+      <p>The Mac app includes the window manager and the agent desk. No subscription, no account, and no license file. The code is open source under the MIT license, <a href="https://github.com/machugram/coffer">on GitHub</a>.</p>
       <div class="price-list">
         <div class="price-row">
           <b>$0</b>
           <span>Canvas, apply, undo, the titled window list, placement, tether, and AirPlay.</span>
         </div>
       </div>
-      <a class="btn" href="https://pub-37e16769815f488ba73be54a7d7aed98.r2.dev/Coffer.dmg">Download for Mac</a>
+      <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
     </section>
 
     <section class="feature install" id="install">
       <h2>Install the signed app.</h2>
-      <p>Coffer 0.1.0 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
-      <a class="btn" href="https://pub-37e16769815f488ba73be54a7d7aed98.r2.dev/Coffer.dmg">Download for Mac</a>
+      <p>Coffer 0.1.1 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
+      <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
       <p>The window manager and the agent desk both run from that app. No license file. The same app builds from the repo.</p>
       <pre>scripts/generate-xcodeproj.sh
 xcodebuild -scheme Coffer -destination 'platform=macOS' test
@@ -931,7 +1079,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
   <footer>
     <div class="bar">
       <span>Coffer · macOS 14+</span>
-      <span>No telemetry · on-demand Accessibility</span>
+      <span>MIT licensed · <a href="https://github.com/machugram/coffer">Source on GitHub</a> · No telemetry</span>
     </div>
   </footer>
 

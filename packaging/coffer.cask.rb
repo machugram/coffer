@@ -1,8 +1,8 @@
 cask "coffer" do
-  version "0.1.0"
+  version "0.1.1"
   # scripts/package-release.sh writes dist/coffer.rb with the sha256 of the disk image it just built.
-  sha256 "REPLACE_WITH_SHA256"
-  url "https://pub-37e16769815f488ba73be54a7d7aed98.r2.dev/Coffer.dmg"
+  sha256 "7c0f3b10d5f567b7ba2232a3cacab91effdfc2a8fb78fbd3fe1f08b1cd39bcf6"
+  url "https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg"
   name "Coffer"
   desc "Canvas-first macOS workspace manager"
   homepage "https://github.com/machugram/coffer"
