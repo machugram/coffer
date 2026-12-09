@@ -1069,11 +1069,9 @@
       <p>Coffer 0.1.3 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
       <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
       <p>The window manager and the agent desk both run from that app. No license file. The same app builds from the repo.</p>
-      <pre>scripts/generate-xcodeproj.sh
-xcodebuild -scheme Coffer -destination 'platform=macOS' test
-open build/DerivedData/Build/Products/Debug/Coffer.app
-
-xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS' build</pre>
+      <pre>scripts/dev.sh
+scripts/dev.sh agent
+scripts/dev.sh test</pre>
     </section>
   </main>
 

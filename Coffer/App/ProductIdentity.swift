@@ -15,6 +15,8 @@ struct AvailableReleaseUpdate: Equatable, Sendable {
     let displayTag: String
     let releaseURL: URL
     let downloadURL: URL?
+    /// The published sha256 of the disk image, when the release carries one.
+    var checksumURL: URL? = nil
 }
 
 enum ReleaseUpdateChecker {
@@ -77,11 +79,17 @@ enum ReleaseUpdateChecker {
             .flatMap { URL(string: $0.browserDownloadURL) }
             .flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
 
+        let checksumURL: URL? = payload.assets?
+            .first(where: { $0.name.lowercased().hasSuffix(".dmg.sha256") })
+            .flatMap { URL(string: $0.browserDownloadURL) }
+            .flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
+
         return AvailableReleaseUpdate(
             version: normalizedVersion,
             displayTag: displayTag,
             releaseURL: releaseURL,
-            downloadURL: downloadURL
+            downloadURL: downloadURL,
+            checksumURL: checksumURL
         )
     }
 

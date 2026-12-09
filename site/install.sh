@@ -25,16 +25,4 @@ else
 fi
 
 cd "$ROOT"
-DERIVED="${COFFER_DERIVED_DATA:-$ROOT/build/DerivedData}"
-APP="$DERIVED/Build/Products/Debug/Coffer.app"
-
-"$ROOT/scripts/generate-xcodeproj.sh"
-xcodebuild \
-  -scheme Coffer \
-  -destination 'platform=macOS' \
-  -derivedDataPath "$DERIVED" \
-  build
-
-echo "Opening ${APP}"
-echo "First launch: System Settings → Privacy & Security → Accessibility → Coffer."
-open "$APP"
+exec "$ROOT/scripts/dev.sh"

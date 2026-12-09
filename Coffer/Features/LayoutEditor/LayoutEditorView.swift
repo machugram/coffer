@@ -577,35 +577,69 @@ struct LayoutEditorView: View {
         return String(format: "%02d:00–%02d:00", start, end)
     }
 
+    private var updateFailed: Bool {
+        if case .failed = appState.updatePhase { return true }
+        return false
+    }
+
     @ViewBuilder
     private var banners: some View {
         if let update = appState.availableUpdate {
+            let blocker = appState.updateInstallBlocker
             HStack(spacing: 6) {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.caption2)
                     .foregroundStyle(Color.accentColor)
-                Text("Coffer \(update.displayTag) is available")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(appState.updatePhase.statusText ?? "Coffer \(update.displayTag) is available")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(updateFailed ? Color.red : Color.primary)
+                        .lineLimit(2)
+                    if !appState.updatePhase.isBusy, !updateFailed, let blocker {
+                        Text(blocker)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
                 Spacer()
-                Button("View Release") {
-                    appState.openAvailableUpdateReleasePage()
-                }
-                .controlSize(.mini)
-                .buttonStyle(.bordered)
-                .help("Open \(update.displayTag) on GitHub Releases")
+                if appState.updatePhase.isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    if blocker == nil {
+                        Button("Update Now") {
+                            Task { await appState.installAvailableUpdate() }
+                        }
+                        .controlSize(.mini)
+                        .buttonStyle(.borderedProminent)
+                        .help("Download \(update.displayTag), check it, install it and reopen Coffer")
+                        Button("Release Notes") {
+                            appState.openAvailableUpdateReleasePage()
+                        }
+                        .controlSize(.mini)
+                        .buttonStyle(.bordered)
+                        .help("Open \(update.displayTag) on GitHub Releases")
+                    } else {
+                        Button("Download") {
+                            appState.openAvailableUpdateReleasePage()
+                        }
+                        .controlSize(.mini)
+                        .buttonStyle(.bordered)
+                        .help("\(blocker ?? "") Opens \(update.displayTag) on GitHub Releases.")
+                    }
 
-                Button {
-                    appState.dismissAvailableUpdate()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary)
+                    Button {
+                        appState.dismissAvailableUpdate()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Dismiss \(update.displayTag) until next release")
+                    .accessibilityLabel("Dismiss update notification")
                 }
-                .buttonStyle(.plain)
-                .help("Dismiss \(update.displayTag) until next release")
-                .accessibilityLabel("Dismiss update notification")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
