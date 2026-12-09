@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Archive the agent desk, export it with the cloud-managed Developer ID, notarize, and
-# write dist/Coffer.dmg and dist/Coffer.dmg.sha256 (also site/Coffer.dmg unless
-# COFFER_SKIP_SITE_COPY=1). GitHub Actions supplies the App Store Connect API key.
+# write dist/Coffer.dmg and dist/Coffer.dmg.sha256. The site links the public R2 copy,
+# so nothing goes into site/. GitHub Actions supplies the App Store Connect API key.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -134,11 +134,6 @@ hdiutil detach "$mount" >/dev/null
 mkdir -p dist
 cp "$dmg" dist/Coffer.dmg
 (cd dist && shasum -a 256 Coffer.dmg > Coffer.dmg.sha256)
-if [[ "${COFFER_SKIP_SITE_COPY:-0}" != "1" ]]; then
-  mkdir -p site
-  cp "$dmg" site/Coffer.dmg
-  echo "Wrote site/Coffer.dmg"
-fi
 rm -f "$key_file"
 echo "Wrote dist/Coffer.dmg"
 cat dist/Coffer.dmg.sha256

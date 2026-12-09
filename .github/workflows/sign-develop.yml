@@ -49,7 +49,6 @@ jobs:
 
       - name: Sign and notarize
         env:
-          COFFER_SKIP_SITE_COPY: "1"
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM || 'GQQ72H5W85' }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
