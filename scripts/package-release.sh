@@ -101,7 +101,7 @@ fi
 SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
 cat > "$DIST/coffer.rb" <<EOF
 cask "coffer" do
-  version "0.1.2"
+  version "0.1.3"
   sha256 "$SHA"
   url "file://$DMG"
   name "Coffer"
