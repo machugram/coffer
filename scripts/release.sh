@@ -284,7 +284,7 @@ cask "coffer" do
   name "Coffer"
   desc "Canvas-first macOS workspace manager"
   homepage "https://github.com/machugram/coffer"
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
   app "Coffer.app"
   binary "#{appdir}/Coffer.app/Contents/Resources/coffer"
   manpage "#{appdir}/Coffer.app/Contents/Resources/coffer.1"
