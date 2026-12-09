@@ -22,10 +22,9 @@ PLACEMENTS = [
     "topLeft", "topRight", "bottomLeft", "bottomRight",
 ]
 PROFILES = ["regular", "work"]
-FOCUS_MODES = ["none", "work", "deep-work", "dnd", "personal", "evening"]
 
 # apply and span may open closed apps and wait for their windows first.
-SLOW_COMMANDS = {"apply", "span", "rotate", "focus"}
+SLOW_COMMANDS = {"apply", "span", "rotate"}
 FAST_TIMEOUT = 10.0
 SLOW_TIMEOUT = 40.0
 
@@ -42,7 +41,6 @@ Commands:
   coffer rotate                    Rotate apps clockwise across zones and apply
   coffer snap <placement>          Snap the focused window: {placements}
   coffer shield [on|off|toggle]    Turn the screen shield on or off
-  coffer focus [mode]              Start a focus mode: {modes}
   coffer undo                      Restore window positions from the last apply
   coffer help                      Show this text
 
@@ -53,7 +51,7 @@ Environment:
   COFFER_APP                       Path of the Coffer.app to send commands to, when several copies exist
 
 Exit status: 0 done, 1 Coffer reported a failure, 2 bad usage, 3 Coffer did not answer.
-""".format(placements=", ".join(PLACEMENTS), modes=", ".join(FOCUS_MODES))
+""".format(placements=", ".join(PLACEMENTS))
 
 
 class UsageError(Exception):
@@ -136,13 +134,6 @@ def build_url(argv):
             query.append(("active", "true"))
         elif mode in ("off", "false", "0"):
             query.append(("active", "false"))
-        return finish()
-
-    if command == "focus":
-        mode = args[0] if args else "work"
-        if len(args) > 1 or mode not in FOCUS_MODES:
-            raise UsageError("Unknown focus mode. Use one of: " + ", ".join(FOCUS_MODES) + ".")
-        query.append(("mode", mode))
         return finish()
 
     raise UsageError(f"Unknown command '{command}'.")

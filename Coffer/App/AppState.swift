@@ -3,31 +3,71 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
+struct AllDisplaysAssignment: Equatable, Identifiable, Sendable {
+    var display: ConnectedDisplay
+    var layout: SavedLayout
+    var isPinnedDefault: Bool
+    var isSecondarySlice: Bool = false
+
+    var id: String { display.id }
+}
+
+struct AllDisplaysPlan: Equatable, Sendable {
+    var connectedDisplays: [ConnectedDisplay]
+    var assignments: [AllDisplaysAssignment]
+    var chosenLayouts: [SavedLayout]
+    var activeModeName: String? = nil
+
+    var coveredDisplayCount: Int { assignments.count }
+
+    var uncoveredDisplays: [ConnectedDisplay] {
+        let coveredIDs = Set(assignments.map(\.display.id))
+        return connectedDisplays.filter { !coveredIDs.contains($0.id) }
+    }
+
+    var isReadyForMultiDisplay: Bool {
+        connectedDisplays.count > 1 && coveredDisplayCount >= 2
+    }
+
+    var singleLineMappingSummary: String {
+        assignments
+            .map { "\($0.display.reference.localizedName) → \($0.layout.name)" }
+            .joined(separator: "  ·  ")
+    }
+
+    var helpTooltip: String {
+        guard isReadyForMultiDisplay else {
+            if let activeModeName {
+                return "Save workspaces in '\(activeModeName)' with assigned apps on at least 2 connected displays to arrange all displays at once."
+            }
+            return "Save workspaces with assigned apps on at least 2 connected displays to arrange all displays at once."
+        }
+        let lines = assignments.map { item in
+            let pinSuffix = item.isPinnedDefault ? " ★" : ""
+            return "• \(item.display.reference.localizedName) → \(item.layout.name)\(pinSuffix)"
+        }
+        let scopeSuffix = activeModeName.map { " for '\($0)'" } ?? ""
+        var summary = "Arrange \(coveredDisplayCount) of \(connectedDisplays.count) displays\(scopeSuffix) (1-click Undo):\n" + lines.joined(separator: "\n")
+        let uncovered = uncoveredDisplays
+        if !uncovered.isEmpty {
+            let names = uncovered.map(\.reference.localizedName).joined(separator: ", ")
+            summary += "\nNo workspace with apps yet for: \(names)."
+        }
+        return summary
+    }
+}
+
 /// Single source of truth for app shell, `~/.config/coffer/` library, canvas editor,
 /// Accessibility window adapter, Screen Blocking, apply preflight, single-step Undo, and guided setup.
 @MainActor
 @Observable
 final class AppState {
-    enum EditorPresentation: String, CaseIterable, Identifiable {
-        case menuBarPopover
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .menuBarPopover:
-                return "Menu bar popover"
-            }
-        }
-    }
-
-    let editorPresentation: EditorPresentation = .menuBarPopover
-
     private let configStore: CofferConfigStore
     let windowManager: WindowManaging
     let screenBlocker: ScreenBlockerController
     let screenOverlayPreview: ScreenOverlayPreviewController
     private let hotkeyCenter = GlobalHotkeyCenter()
+    private var lastRegisteredHotkeyItems: [GlobalHotkeyPlan.Item] = []
     private let resultToast = ResultToastController()
     private(set) var library: CofferLibrarySnapshot {
         didSet { syncGlobalHotkeys() }
@@ -48,13 +88,16 @@ final class AppState {
     var isShowingGuidedSetupSheet = false
     var isShowingEditorWalkthrough = false
     private var didRevealMenuBarOnboarding = false
-    var activeFocusMode: FocusModeKind = .none
+    var activeSystemFocusWorkspaceID: String? = nil
+    var activeFocusFilterSummary: String? = nil
     var activePreflightPlan: LayoutApplyPreflightPlan?
     var lastUndoTransaction: LayoutUndoTransaction?
 
     var selectedLayoutID: String?
     var selectedQuickActionMessage: String?
     var configDiagnosticMessage: String?
+    var availableUpdate: AvailableReleaseUpdate? = nil
+    private(set) var isCheckingForUpdates = false
 
     var activeSetupProfile: SetupProfile {
         get { editor.activeSetupProfile }
@@ -67,6 +110,22 @@ final class AppState {
 
     var isEditorDirty: Bool { editor.hasUnsavedChanges }
     var layouts: [SavedLayout] { library.layouts }
+    var workspaceModes: [WorkspaceMode] { library.config.preferences.workspaceModes }
+    var activeWorkspaceModeID: String? {
+        guard let candidate = library.config.preferences.activeWorkspaceModeID,
+              workspaceModes.contains(where: { $0.id == candidate }) else {
+            return nil
+        }
+        return candidate
+    }
+    var activeWorkspaceMode: WorkspaceMode? {
+        guard let id = activeWorkspaceModeID else { return nil }
+        return workspaceModes.first(where: { $0.id == id })
+    }
+    var visibleLayouts: [SavedLayout] {
+        guard let activeWorkspaceModeID else { return library.layouts }
+        return library.layouts.filter { $0.modeID == activeWorkspaceModeID }
+    }
     var configRootURL: URL { library.rootURL }
     var isUsingFallbackConfigLocation: Bool { library.isUsingFallbackLocation }
 
@@ -105,7 +164,7 @@ final class AppState {
                 displays: liveDisplays.isEmpty ? LayoutEditorViewModel.defaultDisplays : liveDisplays
             )
             editorVM.activeSetupProfile = loaded.config.preferences.activeSetupProfile
-            editorVM.updateAvailableDisplays(liveDisplays)
+            editorVM.updateConnectedDisplays(sortedConnected)
             self.editor = editorVM
         } catch {
             let fallbackLayout = SavedLayout.starterThreeZone()
@@ -117,8 +176,11 @@ final class AppState {
             )
             self.library = empty
             self.selectedLayoutID = fallbackLayout.id
-            self.editor = LayoutEditorViewModel(initialLayout: fallbackLayout)
+            let editorVM = LayoutEditorViewModel(initialLayout: fallbackLayout)
+            editorVM.updateConnectedDisplays(sortedConnected)
+            self.editor = editorVM
             self.configDiagnosticMessage = "Config load error: \(error.localizedDescription)"
+            CofferLog.config.error("Config load failed; using an unsaved fallback layout: \(error.localizedDescription, privacy: .public)")
         }
 
         self.screenChangeObserver = NotificationCenter.default.addObserver(
@@ -146,11 +208,13 @@ final class AppState {
     func openEditor() {
         isEditorOpen = true
         refreshEnvironmentState()
+        guard !isRunningUnderXCTest else { return }
         EditorPanelController.shared.show(appState: self)
     }
 
     func closeEditor() {
         isEditorOpen = false
+        guard !isRunningUnderXCTest else { return }
         EditorPanelController.shared.hide()
     }
 
@@ -181,7 +245,10 @@ final class AppState {
 
     private func syncGlobalHotkeys() {
         guard !isRunningUnderXCTest else { return }
-        let failures = hotkeyCenter.register(GlobalHotkeyPlan.items(for: library)) { [weak self] kind in
+        let planned = GlobalHotkeyPlan.items(for: library)
+        guard planned != lastRegisteredHotkeyItems else { return }
+        lastRegisteredHotkeyItems = planned
+        let failures = hotkeyCenter.register(planned) { [weak self] kind in
             self?.performGlobalHotkey(kind)
         }
         let prefix = "Could not register global shortcut"
@@ -260,12 +327,76 @@ final class AppState {
         refreshPermissionStatus()
         syncConnectedDisplays()
         refreshFromConfigOnDisk()
+        if !isRunningUnderXCTest {
+            Task { @MainActor [weak self] in
+                await self?.checkForUpdatesIfDue()
+            }
+        }
+    }
+
+    // MARK: - Lightweight Release Updates
+
+    func checkForUpdatesIfDue() async {
+        guard !isRunningUnderXCTest else { return }
+        let timestamp = UserDefaults.standard.object(forKey: ReleaseUpdateChecker.lastCheckDefaultsKey) as? TimeInterval
+        let lastDate = timestamp.map { Date(timeIntervalSince1970: $0) }
+        guard ReleaseUpdateChecker.shouldPerformAutomaticCheck(lastCheck: lastDate) else { return }
+        await checkForUpdates(userInitiated: false)
+    }
+
+    func checkForUpdates(userInitiated: Bool) async {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        defer { isCheckingForUpdates = false }
+
+        do {
+            let update = try await ReleaseUpdateChecker.fetchLatestRelease()
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: ReleaseUpdateChecker.lastCheckDefaultsKey)
+            if let update {
+                if !userInitiated,
+                   UserDefaults.standard.string(forKey: ReleaseUpdateChecker.dismissedVersionDefaultsKey) == update.version {
+                    return
+                }
+                availableUpdate = update
+                if userInitiated {
+                    let message = "Update \(update.displayTag) is available."
+                    selectedQuickActionMessage = message
+                    editor.statusBanner = message
+                }
+            } else {
+                availableUpdate = nil
+                if userInitiated {
+                    let message = "Coffer v\(ReleaseUpdateChecker.currentAppVersion()) is up to date."
+                    selectedQuickActionMessage = message
+                    editor.statusBanner = message
+                }
+            }
+        } catch {
+            CofferLog.updates.error("Update check failed: \(error.localizedDescription, privacy: .public)")
+            if userInitiated {
+                let message = "Could not check for updates right now."
+                selectedQuickActionMessage = message
+                editor.statusBanner = message
+            }
+        }
+    }
+
+    func openAvailableUpdateReleasePage() {
+        let url = availableUpdate?.releaseURL ?? ProductIdentity.releasesPageURL
+        NSWorkspace.shared.open(url)
+    }
+
+    func dismissAvailableUpdate() {
+        if let update = availableUpdate {
+            UserDefaults.standard.set(update.version, forKey: ReleaseUpdateChecker.dismissedVersionDefaultsKey)
+        }
+        availableUpdate = nil
     }
 
     func syncConnectedDisplays() {
         let sorted = Self.sortDisplaysLeftToRight(windowManager.connectedDisplays())
         connectedDisplaysList = sorted
-        editor.updateAvailableDisplays(sorted.map(\.reference))
+        editor.updateConnectedDisplays(sorted)
         refreshPinnedScreenPreviewIfNeeded()
     }
 
@@ -294,6 +425,7 @@ final class AppState {
         guard !isRunningUnderXCTest else { return }
         let targetRef = displayRef ?? editor.currentSetupDisplay
         guard let connected = DisplayGeometry.matchDisplay(targetRef, in: connectedDisplaysList)
+                ?? DisplayGeometry.mainDisplay(in: connectedDisplaysList)
                 ?? connectedDisplaysList.first else {
             return
         }
@@ -321,6 +453,7 @@ final class AppState {
         guard isScreenPreviewPinned, !isRunningUnderXCTest else { return }
         let targetRef = editor.currentSetupDisplay
         guard let connected = DisplayGeometry.matchDisplay(targetRef, in: connectedDisplaysList)
+                ?? DisplayGeometry.mainDisplay(in: connectedDisplaysList)
                 ?? connectedDisplaysList.first else {
             screenOverlayPreview.hidePreview()
             return
@@ -349,53 +482,82 @@ final class AppState {
         }
     }
 
-    // MARK: - Focus Mode & Time-of-Day Sync (Milestone 11 — Evaluated On Demand, Zero Polling)
+    // MARK: - macOS Focus Filter & Time-of-Day Sync (Evaluated On Demand, Zero Polling)
 
-    /// Returns the best matching workspace for `activeFocusMode` or the current local hour (`0...23`).
+    /// Returns the best matching workspace for the active macOS Focus Filter or the current local hour (`0...23`).
     func recommendedLayout(
-        forHour hour: Int = Calendar.current.component(.hour, from: Date()),
-        focusMode: FocusModeKind? = nil
+        forHour hour: Int = Calendar.current.component(.hour, from: Date())
     ) -> SavedLayout? {
-        let mode = focusMode ?? activeFocusMode
-        if mode != .none,
-           let byFocus = library.layouts.first(where: { $0.focusSchedule?.matchesFocusMode(mode) == true }) {
-            return byFocus
+        if let focusWorkspaceID = activeSystemFocusWorkspaceID,
+           let activeFilterMatch = library.layouts.first(where: { $0.id == focusWorkspaceID }) {
+            return activeFilterMatch
         }
         return library.layouts.first(where: { $0.focusSchedule?.matchesHour(hour) == true })
     }
 
-    /// Activates a macOS Focus Mode in Coffer (triggered from menu bar, `coffer://focus?mode=work`, or Shortcuts.app).
+    /// Invoked by `CofferFocusFilterIntent` when macOS turns a Focus Mode on or off, or by Shortcuts.
     @discardableResult
-    func activateFocusMode(_ mode: FocusModeKind, autoApply: Bool = true, currentHour: Int = Calendar.current.component(.hour, from: Date())) -> LayoutApplyExecutionReport? {
-        activeFocusMode = mode
-        if mode == .none {
+    func applySystemFocusFilter(
+        workspaceID: String?,
+        setupProfile: SetupProfile?,
+        shieldOtherDisplays: Bool,
+        launchMissingApps: Bool
+    ) -> LayoutApplyExecutionReport? {
+        refreshFromConfigOnDisk()
+
+        guard let workspaceID else {
+            activeSystemFocusWorkspaceID = nil
+            activeFocusFilterSummary = nil
             if isScreenBlockingActive {
                 deactivateScreenBlocking()
             }
-            selectedQuickActionMessage = "Focus Mode cleared."
+            selectedQuickActionMessage = "macOS Focus ended."
             return nil
         }
 
-        guard let matched = recommendedLayout(forHour: currentHour, focusMode: mode) else {
-            selectedQuickActionMessage = "\(mode.title) active (bind a layout in Focus & Schedule menu to auto-stage)."
+        guard let matched = library.layouts.first(where: { $0.id == workspaceID }) else {
+            activeSystemFocusWorkspaceID = nil
+            activeFocusFilterSummary = nil
+            selectedQuickActionMessage = "macOS Focus active (selected Coffer workspace not found)."
+            CofferLog.apply.error("Focus filter workspace \(workspaceID, privacy: .public) not found among \(self.library.layouts.count, privacy: .public) layouts")
             return nil
         }
 
-        if let preferredProfile = matched.focusSchedule?.preferredSetupProfile {
-            setActiveSetupProfile(preferredProfile)
+        activeSystemFocusWorkspaceID = matched.id
+        activeFocusFilterSummary = matched.name
+
+        if let targetProfile = setupProfile ?? matched.focusSchedule?.preferredSetupProfile {
+            setActiveSetupProfile(targetProfile)
         }
         selectLayout(id: matched.id, forceDiscardUnsaved: true)
 
-        guard autoApply else {
-            selectedQuickActionMessage = "Recommended for \(mode.title): '\(matched.name)'"
-            return nil
-        }
-
-        let report = applyLayoutImmediately(matched)
-        if matched.focusSchedule?.autoShieldOnFocus == true {
-            activateScreenBlocking()
+        let report = applyLayoutImmediately(matched, launchMissingApps: launchMissingApps)
+        if shieldOtherDisplays || matched.effectiveScreenBlocking.blockOtherDisplays {
+            _ = activateScreenBlocking()
         }
         return report
+    }
+
+    /// Reads the currently active macOS Focus Filter on launch so Coffer reflects an already-active Focus Mode.
+    func syncCurrentSystemFocusFilterOnLaunch() async {
+        guard !isRunningUnderXCTest else { return }
+        guard let current = try? await CofferFocusFilterIntent.current else { return }
+
+        if let id = current.workspace?.id,
+           let matched = library.layouts.first(where: { $0.id == id }) {
+            activeSystemFocusWorkspaceID = matched.id
+            activeFocusFilterSummary = matched.name
+        }
+    }
+
+    func openSystemFocusSettings() {
+        if let focusURL = URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension"),
+           NSWorkspace.shared.open(focusURL) {
+            return
+        }
+        if let fallbackURL = URL(string: "x-apple.systempreferences:com.apple.preference.notifications") {
+            NSWorkspace.shared.open(fallbackURL)
+        }
     }
 
     // MARK: - Guided first-run setup (Phase 6)
@@ -418,22 +580,59 @@ final class AppState {
         persistPreferences(prefs)
     }
 
+    /// Finishes first-run after Guided Setup so the menu bar and editor both leave tutorial mode.
+    func completeFirstRunOnboarding(markEditorWalkthroughComplete: Bool = true) {
+        var prefs = library.config.preferences
+        prefs.hasCompletedGuidedOnboarding = true
+        if markEditorWalkthroughComplete {
+            prefs.hasCompletedEditorWalkthrough = true
+            isShowingEditorWalkthrough = false
+        }
+        persistPreferences(prefs)
+    }
+
+    /// On a fresh install, opens the editor panel with the walkthrough first before anything else.
+    func presentFirstLaunchWalkthroughIfNeeded() {
+        guard !isRunningUnderXCTest else { return }
+        guard !library.config.preferences.hasCompletedEditorWalkthrough else { return }
+        isShowingEditorWalkthrough = true
+        openEditor()
+    }
+
     func openEditorWalkthrough() {
         isShowingEditorWalkthrough = true
     }
 
-    func completeEditorWalkthrough() {
+    func completeEditorWalkthrough(skipped: Bool = false) {
         isShowingEditorWalkthrough = false
         var prefs = library.config.preferences
-        guard !prefs.hasCompletedEditorWalkthrough else {
-            revealMenuBarOnboardingIfNeeded()
-            return
+        let needsGuidedSetup = !prefs.hasCompletedGuidedOnboarding
+        var changed = false
+        if !prefs.hasCompletedEditorWalkthrough {
+            prefs.hasCompletedEditorWalkthrough = true
+            changed = true
         }
-        prefs.hasCompletedEditorWalkthrough = true
-        if !persistPreferences(prefs) {
+        if skipped && !prefs.hasCompletedGuidedOnboarding {
+            prefs.hasCompletedGuidedOnboarding = true
+            changed = true
+        }
+        if changed, !persistPreferences(prefs) {
             library.config.preferences = prefs
         }
-        revealMenuBarOnboardingIfNeeded()
+        if !skipped && needsGuidedSetup {
+            isShowingGuidedSetupSheet = true
+        }
+    }
+
+    /// Starts the first-run flow: editor walkthrough first on a fresh install, then Guided Setup.
+    func beginFirstRunSetup() {
+        if !library.config.preferences.hasCompletedEditorWalkthrough {
+            isShowingEditorWalkthrough = true
+            openEditor()
+        } else {
+            openEditor()
+            isShowingGuidedSetupSheet = true
+        }
     }
 
     func createGuidedStarterLayout(name: String, preset: LayoutPreset) {
@@ -453,8 +652,8 @@ final class AppState {
             library = try configStore.saveLayout(layout, in: library)
             selectedLayoutID = layout.id
             editor.loadLayout(layout)
-            editor.statusBanner = "Guided starter layout '\(layout.name)' ready — click Review & Apply when you're set."
-            completeGuidedOnboarding()
+            editor.statusBanner = "Guided starter layout '\(layout.name)' ready — click Apply (or Review…) when you're set."
+            completeFirstRunOnboarding()
         } catch {
             editor.errorBanner = error.localizedDescription
         }
@@ -490,11 +689,20 @@ final class AppState {
             return outcome
         }
 
+        let priorFrame = focused.frame
         let normalized = DisplayGeometry.normalizedRect(for: placement)
         let targetRect = DisplayGeometry.screenRect(for: normalized, in: targetDisplay.usableFrame)
         let outcome = windowManager.setWindowFrame(focused, to: targetRect)
         selectedQuickActionMessage = outcome.summaryText
         if outcome.isSuccess {
+            lastUndoTransaction = LayoutUndoTransaction(
+                layoutID: "quick-snap-\(placement.rawValue)",
+                layoutName: "Snap \(placement.shortLabel)",
+                appliedAt: Date(),
+                priorWindows: [
+                    LayoutUndoTransaction.PriorWindowState(window: focused, priorFrame: priorFrame),
+                ]
+            )
             editor.statusBanner = outcome.summaryText
             editor.errorBanner = nil
         } else {
@@ -512,6 +720,59 @@ final class AppState {
             guard saveCurrentDraft() else { return }
         }
         beginApplyPreflight(for: editor.draft)
+    }
+
+    /// Menu-bar / editor primary Apply: review when the plan needs a choice, otherwise place immediately.
+    /// Opens the editor when review is required so the preflight sheet has a host.
+    @discardableResult
+    func applyOrReviewLayout(
+        _ layout: SavedLayout? = nil,
+        presentEditorForReview: Bool = true
+    ) -> LayoutApplyExecutionReport? {
+        guard !isLaunchingApps else { return nil }
+        let targetLayout: SavedLayout
+        if let layout {
+            targetLayout = layout
+        } else {
+            if editor.hasUnsavedChanges {
+                guard saveCurrentDraft() else { return nil }
+            }
+            targetLayout = editor.draft
+        }
+
+        refreshPermissionStatus()
+        guard isAccessibilityTrusted else {
+            let msg = WindowMoveOutcome.permissionMissing.summaryText
+            editor.errorBanner = msg
+            selectedQuickActionMessage = msg
+            announce(msg, isError: true)
+            return nil
+        }
+
+        if let slices = targetLayout.secondaryScreenSlices, !slices.isEmpty {
+            return applyLayoutImmediately(targetLayout)
+        }
+
+        let plan = LayoutApplyCoordinator.buildPreflightPlan(
+            for: targetLayout,
+            profile: activeSetupProfile,
+            defaultSoftFocus: library.config.preferences.softFocusByDefault,
+            windowManager: windowManager
+        )
+
+        if plan.needsHumanReview {
+            activePreflightPlan = plan
+            if presentEditorForReview {
+                if !editor.hasUnsavedChanges {
+                    selectLayout(id: targetLayout.id, forceDiscardUnsaved: false)
+                }
+                openEditor()
+            }
+            return nil
+        }
+
+        activePreflightPlan = plan
+        return confirmAndExecutePreflight()
     }
 
     /// Direct one-click apply from the editor or menu bar:
@@ -600,7 +861,260 @@ final class AppState {
         return confirmAndExecutePreflight()
     }
 
-    /// Arranges all connected monitors simultaneously by applying the first matching workspace for each connected screen in the active setup profile,
+    func resolvedDisplayForLayout(_ layout: SavedLayout, profile: SetupProfile? = nil) -> ConnectedDisplay? {
+        DisplayGeometry.resolveDisplay(
+            for: layout,
+            profile: profile ?? activeSetupProfile,
+            connected: connectedDisplaysList
+        )
+    }
+
+    func allDisplaysDefaultDisplayID(for layout: SavedLayout, profile: SetupProfile? = nil) -> (id: String, name: String)? {
+        let effectiveProfile = profile ?? activeSetupProfile
+        if let connected = resolvedDisplayForLayout(layout, profile: effectiveProfile) {
+            return (connected.id, connected.reference.localizedName)
+        }
+        let ref = layout.resolvedTargetDisplay(for: effectiveProfile)
+        let fallbackID = ref.displayUUID ?? "\(ref.localizedName)-\(ref.pixelWidth)x\(ref.pixelHeight)"
+        return (fallbackID, ref.localizedName)
+    }
+
+    func isPinnedAllDisplaysDefault(_ layout: SavedLayout, profile: SetupProfile? = nil) -> Bool {
+        let effectiveProfile = profile ?? activeSetupProfile
+        guard let target = allDisplaysDefaultDisplayID(for: layout, profile: effectiveProfile) else {
+            return false
+        }
+        return library.config.preferences.defaultAllDisplaysLayoutID(
+            for: effectiveProfile,
+            modeID: activeWorkspaceModeID,
+            displayID: target.id
+        ) == layout.id
+    }
+
+    func togglePinnedAllDisplaysDefault(for layout: SavedLayout) {
+        guard let target = allDisplaysDefaultDisplayID(for: layout) else { return }
+        var prefs = library.config.preferences
+        let currentModeID = activeWorkspaceModeID
+        let currentlyPinned = prefs.defaultAllDisplaysLayoutID(
+            for: activeSetupProfile,
+            modeID: currentModeID,
+            displayID: target.id
+        ) == layout.id
+        if currentlyPinned {
+            prefs.setDefaultAllDisplaysLayoutID(
+                nil,
+                for: activeSetupProfile,
+                modeID: currentModeID,
+                displayID: target.id
+            )
+            let msg = "Cleared '\(layout.name)' as default for \(target.name)"
+            selectedQuickActionMessage = msg
+            editor.statusBanner = msg
+        } else {
+            prefs.setDefaultAllDisplaysLayoutID(
+                layout.id,
+                for: activeSetupProfile,
+                modeID: currentModeID,
+                displayID: target.id
+            )
+            let msg = "Pinned '\(layout.name)' as default for \(target.name) in Apply All"
+            selectedQuickActionMessage = msg
+            editor.statusBanner = msg
+        }
+        _ = persistPreferences(prefs)
+    }
+
+    // MARK: - Opt-in Workspace Modes
+
+    func mode(for layout: SavedLayout) -> WorkspaceMode? {
+        guard let modeID = layout.modeID else { return nil }
+        return workspaceModes.first(where: { $0.id == modeID })
+    }
+
+    func layoutCount(inMode modeID: String) -> Int {
+        library.layouts.filter { $0.modeID == modeID }.count
+    }
+
+    func setActiveWorkspaceMode(_ modeID: String?) {
+        let resolved: String?
+        if let modeID, workspaceModes.contains(where: { $0.id == modeID }) {
+            resolved = modeID
+        } else {
+            resolved = nil
+        }
+        guard library.config.preferences.activeWorkspaceModeID != resolved else { return }
+        var prefs = library.config.preferences
+        prefs.activeWorkspaceModeID = resolved
+        _ = persistPreferences(prefs)
+    }
+
+    @discardableResult
+    func createWorkspaceMode(name: String, colorName: String? = nil, activate: Bool = false) -> WorkspaceMode? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var prefs = library.config.preferences
+        if let existing = prefs.workspaceModes.first(where: {
+            $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            if activate {
+                prefs.activeWorkspaceModeID = existing.id
+                _ = persistPreferences(prefs)
+            }
+            return existing
+        }
+
+        let palette = WorkspaceMode.defaultPalette
+        let resolvedColor = colorName ?? palette[prefs.workspaceModes.count % palette.count]
+        let created = WorkspaceMode(name: trimmed, colorName: resolvedColor)
+        prefs.workspaceModes.append(created)
+        if activate {
+            prefs.activeWorkspaceModeID = created.id
+        }
+        _ = persistPreferences(prefs)
+        return created
+    }
+
+    func renameWorkspaceMode(id: String, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var prefs = library.config.preferences
+        guard let idx = prefs.workspaceModes.firstIndex(where: { $0.id == id }) else { return }
+        let duplicatesOther = prefs.workspaceModes.contains {
+            $0.id != id && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+        }
+        guard !duplicatesOther else { return }
+        prefs.workspaceModes[idx].name = trimmed
+        _ = persistPreferences(prefs)
+    }
+
+    func updateWorkspaceModeColor(id: String, colorName: String) {
+        var prefs = library.config.preferences
+        guard let idx = prefs.workspaceModes.firstIndex(where: { $0.id == id }) else { return }
+        prefs.workspaceModes[idx].colorName = colorName
+        _ = persistPreferences(prefs)
+    }
+
+    func deleteWorkspaceMode(id: String) {
+        var prefs = library.config.preferences
+        guard prefs.workspaceModes.contains(where: { $0.id == id }) else { return }
+        prefs.workspaceModes.removeAll { $0.id == id }
+        if prefs.activeWorkspaceModeID == id {
+            prefs.activeWorkspaceModeID = nil
+        }
+        prefs.removeDefaultAllDisplaysEntries(forModeID: id)
+        _ = persistPreferences(prefs)
+
+        for layout in library.layouts where layout.modeID == id {
+            var updated = layout
+            updated.modeID = nil
+            if let next = try? configStore.saveLayout(updated, in: library) {
+                library = next
+                if editor.draft.id == updated.id, !editor.hasUnsavedChanges {
+                    editor.markSaved(updated)
+                }
+            }
+        }
+        if editor.draft.modeID == id {
+            editor.setModeID(nil)
+        }
+    }
+
+    func allDisplaysPlan(
+        for profile: SetupProfile? = nil,
+        connected: [ConnectedDisplay]? = nil
+    ) -> AllDisplaysPlan {
+        let effectiveProfile = profile ?? activeSetupProfile
+        let displays = connected ?? connectedDisplaysList
+        let modeFilterID = activeWorkspaceModeID
+        let eligibleLayouts = visibleLayouts.filter { !allAssignments(in: $0).isEmpty }
+
+        var coveredScreenIDs = Set<String>()
+        var chosenLayouts: [SavedLayout] = []
+        var chosenLayoutIDs = Set<String>()
+        var assignmentsByDisplayID: [String: AllDisplaysAssignment] = [:]
+
+        func claim(_ layout: SavedLayout, for display: ConnectedDisplay, isPinned: Bool) {
+            guard coveredScreenIDs.insert(display.id).inserted else { return }
+            chosenLayouts.append(layout)
+            chosenLayoutIDs.insert(layout.id)
+            assignmentsByDisplayID[display.id] = AllDisplaysAssignment(
+                display: display,
+                layout: layout,
+                isPinnedDefault: isPinned,
+                isSecondarySlice: false
+            )
+            if let slices = layout.secondaryScreenSlices {
+                for slice in slices {
+                    if let sliceDisplay = DisplayGeometry.matchDisplayWithDetails(
+                        slice.display,
+                        in: displays,
+                        excludingDisplayIDs: coveredScreenIDs
+                    )?.display {
+                        coveredScreenIDs.insert(sliceDisplay.id)
+                        assignmentsByDisplayID[sliceDisplay.id] = AllDisplaysAssignment(
+                            display: sliceDisplay,
+                            layout: layout,
+                            isPinnedDefault: isPinned,
+                            isSecondarySlice: true
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pass 1: Pinned defaults first.
+        for display in displays where !coveredScreenIDs.contains(display.id) {
+            guard let pinnedID = library.config.preferences.defaultAllDisplaysLayoutID(
+                for: effectiveProfile,
+                modeID: modeFilterID,
+                displayID: display.id
+            ),
+                  let layout = eligibleLayouts.first(where: { $0.id == pinnedID && !chosenLayoutIDs.contains($0.id) }),
+                  DisplayGeometry.resolveDisplayWithDetails(
+                      for: layout,
+                      profile: effectiveProfile,
+                      connected: displays
+                  )?.display.id == display.id
+            else {
+                continue
+            }
+            claim(layout, for: display, isPinned: true)
+        }
+
+        // Pass 2: List order for remaining displays — avoiding hijacking other screens via role fallback.
+        for layout in eligibleLayouts where !chosenLayoutIDs.contains(layout.id) {
+            guard let natural = DisplayGeometry.resolveDisplayWithDetails(
+                for: layout,
+                profile: effectiveProfile,
+                connected: displays
+            )?.display else {
+                continue
+            }
+            if !coveredScreenIDs.contains(natural.id) {
+                claim(layout, for: natural, isPinned: false)
+            } else if layout.resolvedTargetDisplay(for: effectiveProfile).displayUUID == nil,
+                      let fallbackIdentical = DisplayGeometry.matchDisplayWithDetails(
+                          layout.resolvedTargetDisplay(for: effectiveProfile),
+                          in: displays,
+                          excludingDisplayIDs: coveredScreenIDs,
+                          allowRoleFallback: false
+                      )?.display,
+                      !coveredScreenIDs.contains(fallbackIdentical.id) {
+                claim(layout, for: fallbackIdentical, isPinned: false)
+            }
+        }
+
+        let orderedAssignments = displays.compactMap { assignmentsByDisplayID[$0.id] }
+        return AllDisplaysPlan(
+            connectedDisplays: displays,
+            assignments: orderedAssignments,
+            chosenLayouts: chosenLayouts,
+            activeModeName: activeWorkspaceMode?.name
+        )
+    }
+
+    /// Arranges all connected monitors simultaneously by applying the pinned or first matching workspace for each connected screen in the active setup profile,
     /// capturing a single unified Undo transaction across all monitors.
     @discardableResult
     func applyAllScreensForActiveSetup(launchMissingApps: Bool = true) -> LayoutApplyExecutionReport? {
@@ -612,16 +1126,9 @@ final class AppState {
             return nil
         }
 
-        var chosenLayouts: [SavedLayout] = []
-        var coveredScreenIDs = Set<String>()
-        let connected = windowManager.connectedDisplays()
-
-        for layout in library.layouts where !layout.assignments.isEmpty {
-            if let resolved = DisplayGeometry.resolveDisplay(for: layout, profile: activeSetupProfile, connected: connected),
-               coveredScreenIDs.insert(resolved.id).inserted {
-                chosenLayouts.append(layout)
-            }
-        }
+        let liveDisplays = Self.sortDisplaysLeftToRight(windowManager.connectedDisplays())
+        let plan = allDisplaysPlan(for: activeSetupProfile, connected: liveDisplays)
+        var chosenLayouts = plan.chosenLayouts
         if chosenLayouts.isEmpty {
             chosenLayouts = [editor.draft]
         }
@@ -735,16 +1242,21 @@ final class AppState {
         return count
     }
 
+    private func allAssignments(in layout: SavedLayout) -> [AppAssignment] {
+        layout.assignments + (layout.secondaryScreenSlices?.flatMap(\.assignments) ?? [])
+    }
+
     @discardableResult
     private func launchMissingAssignedApps(in layout: SavedLayout) -> Int {
-        let assignedBundles = Set(layout.assignments.map { $0.app.bundleIdentifier.lowercased() })
+        let assignments = allAssignments(in: layout)
+        let assignedBundles = Set(assignments.map { $0.app.bundleIdentifier.lowercased() })
         guard !assignedBundles.isEmpty else { return 0 }
         let openWindows = windowManager.enumerateEligibleWindows(bundleIdentifiers: assignedBundles)
         let openBundles = Set(openWindows.map { $0.bundleIdentifier.lowercased() })
 
         var launchedCount = 0
         var coldLaunchedBundles = Set<String>()
-        for assignment in layout.assignments {
+        for assignment in assignments {
             let bundleKey = assignment.app.bundleIdentifier.lowercased()
             let needsLaunch: Bool = {
                 if !openBundles.contains(bundleKey) {
@@ -778,7 +1290,7 @@ final class AppState {
     }
 
     private func coldLaunchedNames(in layout: SavedLayout, bundles: Set<String>) -> [String] {
-        layout.assignments
+        allAssignments(in: layout)
             .filter { bundles.contains($0.app.bundleIdentifier.lowercased()) }
             .map(\.app.displayName)
     }
@@ -894,7 +1406,7 @@ final class AppState {
             for: editor.draft,
             profile: activeSetupProfile,
             connected: displays
-        ) ?? displays.first
+        ) ?? DisplayGeometry.mainDisplay(in: displays) ?? displays.first
 
         guard let display = targetDisplay else {
             editor.errorBanner = "No connected display found to capture."
@@ -914,6 +1426,7 @@ final class AppState {
         }
 
         captured.id = UUID().uuidString.lowercased()
+        captured.modeID = activeWorkspaceModeID
         editor.loadCapturedDraft(captured)
     }
 
@@ -931,7 +1444,7 @@ final class AppState {
             for: editor.draft,
             profile: activeSetupProfile,
             connected: displays
-        ) ?? displays.first
+        ) ?? DisplayGeometry.mainDisplay(in: displays) ?? displays.first
 
         guard let display = targetDisplay else {
             editor.errorBanner = "No connected display found."
@@ -969,7 +1482,8 @@ final class AppState {
         }
     }
 
-    func activateScreenBlocking() {
+    @discardableResult
+    func activateScreenBlocking() -> Bool {
         let displays = windowManager.connectedDisplays()
         let regions = ScreenBlockPlanner.plannedRegions(
             for: editor.draft,
@@ -977,8 +1491,10 @@ final class AppState {
             connectedDisplays: displays
         )
         guard !regions.isEmpty else {
-            editor.errorBanner = "Mark at least one zone as Blocked (or enable 'Block other screens' with a second display) to use Screen Blocking."
-            return
+            let message = "Mark at least one zone as Blocked (or enable 'Block other screens' with a second display) to use Screen Blocking."
+            editor.errorBanner = message
+            selectedQuickActionMessage = message
+            return false
         }
         screenBlocker.activate(regions: regions) { [weak self] in
             self?.deactivateScreenBlocking()
@@ -987,6 +1503,7 @@ final class AppState {
         let summary = "Screen Blocking active on \(regions.count) region(s) — click Unblock or press Esc."
         editor.statusBanner = summary
         selectedQuickActionMessage = summary
+        return isScreenBlockingActive
     }
 
     func deactivateScreenBlocking() {
@@ -1005,7 +1522,7 @@ final class AppState {
 
     func exportCurrentLayoutInteractive() {
         do {
-            let data = try configStore.encodeExportedLayout(editor.draft)
+            let data = try configStore.encodeExportedLayout(editor.draft, connectedDisplays: connectedDisplaysList)
             let panel = NSSavePanel()
             panel.title = "Export Coffer Layout"
             panel.nameFieldStringValue = "\(editor.draft.name).coffer.json"
@@ -1084,8 +1601,10 @@ final class AppState {
     func createNewStarterLayout(name: String? = nil) {
         do {
             let proposed = name ?? nextStarterLayoutName()
-            let defaultDisplay = windowManager.connectedDisplays().first?.reference ?? .builtInPreview
-            let layout = SavedLayout.starterThreeZone(name: proposed, display: defaultDisplay)
+            let liveDisplays = windowManager.connectedDisplays()
+            let defaultDisplay = DisplayGeometry.mainDisplay(in: liveDisplays)?.reference ?? .builtInPreview
+            var layout = SavedLayout.starterThreeZone(name: proposed, display: defaultDisplay)
+            layout.modeID = activeWorkspaceModeID
             library = try configStore.saveLayout(layout, in: library)
             selectedLayoutID = layout.id
             editor.loadLayout(layout)
@@ -1119,6 +1638,11 @@ final class AppState {
         do {
             let deletedName = selectedLayout?.name ?? "layout"
             library = try configStore.deleteLayout(id: id, in: library)
+            if library.config.preferences.defaultAllDisplaysLayoutIDs.values.contains(id) {
+                var prefs = library.config.preferences
+                prefs.removeDefaultAllDisplaysLayoutID(id)
+                _ = persistPreferences(prefs)
+            }
             if library.layouts.isEmpty {
                 let replacement = SavedLayout.starterTwoColumn(name: "Workspace")
                 library = try configStore.saveLayout(replacement, in: library)
@@ -1145,7 +1669,9 @@ final class AppState {
                 ("Toggle Editor", library.config.shortcuts.toggleEditor.chord),
                 ("Undo", library.config.shortcuts.resolvedUndoChord),
                 ("Screen Blocking", library.config.shortcuts.resolvedScreenBlockChord),
-            ] + library.layouts
+            ]
+            + QuickPlacement.allCases.map { ("Snap \($0.shortLabel)", $0.chord) }
+            + library.layouts
                 .filter { $0.id != toSave.id }
                 .compactMap { layout in
                     layout.shortcut.map { (layout.name, $0.chord) }
@@ -1154,7 +1680,8 @@ final class AppState {
             if let problem = ShortcutValidator.validate(
                 chord: shortcut.chord,
                 ownerName: toSave.name,
-                existingBindings: existingBindings
+                existingBindings: existingBindings,
+                ignoreMatchingOwnerName: false
             ) {
                 editor.errorBanner = problem.localizedDescription
                 return false
@@ -1258,7 +1785,7 @@ final class AppState {
     }
 
     private func nextCapturedLayoutName() -> String {
-        let base = "Captured \(activeSetupProfile.shortTitle)"
+        let base = "Captured Workspace"
         let existing = Set(library.layouts.map { $0.name.lowercased() })
         if !existing.contains(base.lowercased()) {
             return base

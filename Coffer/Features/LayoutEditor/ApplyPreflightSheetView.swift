@@ -21,7 +21,7 @@ struct ApplyPreflightSheetView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(plan.items) { item in
-                            zoneRow(item: item)
+                            zoneRow(item: item, layout: plan.layout)
                         }
                     }
                 }
@@ -48,8 +48,11 @@ struct ApplyPreflightSheetView: View {
                         .font(.title3.weight(.semibold))
                 }
                 Text(
-                    "Setup: \(plan.profile.title) · Target screen: " +
-                    (plan.effectiveDisplay?.reference.localizedName ?? "\(plan.desiredDisplay.localizedName) (disconnected)")
+                    "Target screen: " +
+                    (plan.effectiveDisplay?.reference.localizedName ?? "\(plan.desiredDisplay.localizedName) (disconnected)") +
+                    (plan.resolvedDisplayMatchMethod == .role
+                        ? " · matched by position (\(plan.desiredDisplay.role?.displayLabel ?? "role"))"
+                        : "")
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -85,7 +88,8 @@ struct ApplyPreflightSheetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "display.trianglebadge.exclamationmark")
                     .foregroundStyle(.orange)
-                Text("Target display '\(plan.desiredDisplay.localizedName)' is not connected.")
+                let roleNote = plan.desiredDisplay.role.map { " (\($0.displayLabel))" } ?? ""
+                Text("Target display '\(plan.desiredDisplay.localizedName)'\(roleNote) is not connected.")
                     .font(.caption.weight(.semibold))
             }
 
@@ -114,7 +118,7 @@ struct ApplyPreflightSheetView: View {
                 .frame(maxWidth: 260)
 
                 Toggle(
-                    "Remember for \(plan.profile.shortTitle)",
+                    "Remember for this workspace",
                     isOn: Binding(
                         get: { plan.rememberFallbackChoice },
                         set: { appState.setPreflightRememberFallback($0) }
@@ -131,8 +135,15 @@ struct ApplyPreflightSheetView: View {
         )
     }
 
-    private func zoneRow(item: ZonePreflightItem) -> some View {
+    private func zoneRow(item: ZonePreflightItem, layout: SavedLayout) -> some View {
         HStack(spacing: 10) {
+            LayoutWireframeThumbnail(
+                zones: layout.zones,
+                assignedZoneIDs: Set(layout.assignments.map(\.zoneID)),
+                highlightedZoneID: item.zone.id
+            )
+            .frame(width: 28, height: 19)
+
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.zone.label)
                     .font(.subheadline.weight(.semibold))
@@ -140,7 +151,7 @@ struct ApplyPreflightSheetView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            .frame(width: 115, alignment: .leading)
+            .frame(width: 100, alignment: .leading)
 
             Spacer()
 
@@ -160,9 +171,10 @@ struct ApplyPreflightSheetView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .accessibilityLabel("Ready")
-                    Text("\(window.appDisplayName) → (\(Int(rect.minX)), \(Int(rect.minY))) \(Int(rect.width))×\(Int(rect.height))")
+                    Text("\(window.appDisplayName) · \(Int(rect.width))×\(Int(rect.height))")
                         .font(.caption.monospacedDigit())
                 }
+                .help("Target origin (\(Int(rect.minX)), \(Int(rect.minY)))")
 
             case .missingAppOrWindow(let app):
                 let launchTarget = ZonePartitionEngine.assignment(forZone: item.zone.id, in: appState.activePreflightPlan?.layout ?? .starterTwoColumn())?.launchTarget

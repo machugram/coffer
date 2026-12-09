@@ -12,12 +12,16 @@ import Observation
 final class LayoutEditorViewModel {
     private(set) var draft: SavedLayout
     private var savedBaseline: SavedLayout
+    private var undoStack: [SavedLayout] = []
+    private var redoStack: [SavedLayout] = []
+    private var isCapturingInteractiveDrag = false
 
     var activeSetupProfile: SetupProfile = .regular
     var selectedZoneID: String?
     var dropTargetZoneID: String?
     private var dropLoad: Progress?
     var availableDisplays: [DisplayReference]
+    private(set) var connectedDisplays: [ConnectedDisplay] = []
     var trayApps: [AssignedApp]
     var statusBanner: String?
     var errorBanner: String?
@@ -29,33 +33,125 @@ final class LayoutEditorViewModel {
         draft != savedBaseline
     }
 
-    var currentSetupDisplay: DisplayReference {
+    var canUndoDraftEdit: Bool {
+        !undoStack.isEmpty
+    }
+
+    var canRedoDraftEdit: Bool {
+        !redoStack.isEmpty
+    }
+
+    /// Snaps a dragged divider position to clean layout stops (quarters & thirds) unless Option is held.
+    nonisolated static func snappedDividerPosition(_ raw: Double, bypassSnap: Bool = false) -> Double {
+        let clamped = min(0.88, max(0.12, raw))
+        guard !bypassSnap else { return clamped }
+        let stops: [Double] = [0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75]
+        let threshold = 0.016
+        if let nearest = stops.min(by: { abs($0 - clamped) < abs($1 - clamped) }),
+           abs(nearest - clamped) <= threshold {
+            return nearest
+        }
+        return clamped
+    }
+
+    private func recordDraftUndoCheckpoint() {
+        if undoStack.last == draft { return }
+        undoStack.append(draft)
+        if undoStack.count > 40 {
+            undoStack.removeFirst(undoStack.count - 40)
+        }
+        redoStack.removeAll()
+    }
+
+    func beginInteractiveDividerDrag() {
+        guard !isCapturingInteractiveDrag else { return }
+        isCapturingInteractiveDrag = true
+        recordDraftUndoCheckpoint()
+    }
+
+    func endInteractiveDividerDrag() {
+        isCapturingInteractiveDrag = false
+    }
+
+    @discardableResult
+    func undoDraftEdit() -> Bool {
+        guard let previous = undoStack.popLast() else { return false }
+        redoStack.append(draft)
+        draft = previous
+        if let id = selectedZoneID, !draft.zones.contains(where: { $0.id == id }) {
+            selectedZoneID = draft.zones.first?.id
+        }
+        errorBanner = nil
+        statusBanner = "Undid canvas edit"
+        return true
+    }
+
+    @discardableResult
+    func redoDraftEdit() -> Bool {
+        guard let next = redoStack.popLast() else { return false }
+        undoStack.append(draft)
+        draft = next
+        if let id = selectedZoneID, !draft.zones.contains(where: { $0.id == id }) {
+            selectedZoneID = draft.zones.first?.id
+        }
+        errorBanner = nil
+        statusBanner = "Redid canvas edit"
+        return true
+    }
+
+    private struct ActiveDisplayResolution {
+        var display: DisplayReference
+        var method: DisplayMatchMethod?
+    }
+
+    private var activeDisplayResolution: ActiveDisplayResolution {
         let desired = draft.resolvedTargetDisplay(for: activeSetupProfile)
-        if let exact = availableDisplays.first(where: { $0 == desired }) {
-            return exact
+        if !connectedDisplays.isEmpty {
+            if let resolved = DisplayGeometry.resolveDisplayWithDetails(
+                for: draft,
+                profile: activeSetupProfile,
+                connected: connectedDisplays
+            ) {
+                return ActiveDisplayResolution(display: resolved.display.reference, method: resolved.method)
+            }
+            let fallbackRef = DisplayGeometry.mainDisplay(in: connectedDisplays)?.reference
+                ?? availableDisplays.first
+                ?? desired
+            return ActiveDisplayResolution(display: fallbackRef, method: nil)
         }
-        if let uuid = desired.displayUUID, !uuid.isEmpty,
-           let byUUID = availableDisplays.first(where: { $0.displayUUID == uuid }) {
-            return byUUID
+
+        if let direct = DisplayGeometry.matchDisplayReference(desired, in: availableDisplays, allowRoleFallback: false) {
+            return ActiveDisplayResolution(display: direct.reference, method: direct.method)
         }
-        if let fallback = draft.resolvedRememberedFallback(for: activeSetupProfile),
-           let matchedFallback = availableDisplays.first(where: {
-               $0 == fallback || ($0.displayUUID != nil && $0.displayUUID == fallback.displayUUID)
-           }) {
-            return matchedFallback
+        if let remembered = draft.resolvedRememberedFallback(for: activeSetupProfile),
+           let matchedFallback = DisplayGeometry.matchDisplayReference(remembered, in: availableDisplays, allowRoleFallback: false) {
+            return ActiveDisplayResolution(display: matchedFallback.reference, method: .rememberedFallback)
         }
-        return availableDisplays.first ?? desired
+        if let byRole = DisplayGeometry.matchDisplayReference(desired, in: availableDisplays, allowRoleFallback: true) {
+            return ActiveDisplayResolution(display: byRole.reference, method: byRole.method)
+        }
+        return ActiveDisplayResolution(display: availableDisplays.first ?? desired, method: nil)
+    }
+
+    var currentSetupDisplay: DisplayReference {
+        activeDisplayResolution.display
+    }
+
+    var resolvedDisplayMatchMethodForActiveProfile: DisplayMatchMethod? {
+        activeDisplayResolution.method
     }
 
     var unpluggedTargetDisplayForActiveProfile: DisplayReference? {
+        guard activeDisplayResolution.method == nil else { return nil }
+        return draft.resolvedTargetDisplay(for: activeSetupProfile)
+    }
+
+    var roleMatchedDisplayNoticeForActiveProfile: String? {
+        let resolution = activeDisplayResolution
+        guard resolution.method == .role else { return nil }
         let desired = draft.resolvedTargetDisplay(for: activeSetupProfile)
-        let isConnected = availableDisplays.contains { candidate in
-            if let u1 = candidate.displayUUID, let u2 = desired.displayUUID, !u1.isEmpty, !u2.isEmpty {
-                return u1 == u2
-            }
-            return candidate == desired
-        }
-        return isConnected ? nil : desired
+        guard let role = desired.role else { return nil }
+        return "Matched '\(desired.localizedName)' → \(resolution.display.localizedName) (\(role.displayLabel))"
     }
 
     var selectedZone: LayoutZone? {
@@ -120,6 +216,9 @@ final class LayoutEditorViewModel {
     func loadLayout(_ layout: SavedLayout) {
         draft = layout
         savedBaseline = layout
+        undoStack.removeAll()
+        redoStack.removeAll()
+        isCapturingInteractiveDrag = false
         selectedZoneID = layout.zones.first?.id
         syncDraftDisplayNamesWithConnected()
         trayApps = Self.mergeTrayApps(trayApps, withAssignmentsIn: layout)
@@ -147,6 +246,12 @@ final class LayoutEditorViewModel {
         statusBanner = "Added \(filledCount) visible window(s) into empty zones — review and Save."
     }
 
+    /// Updates live connected display snapshots (with frame geometry for role resolution) and refreshes `availableDisplays`.
+    func updateConnectedDisplays(_ connected: [ConnectedDisplay]) {
+        connectedDisplays = connected
+        updateAvailableDisplays(connected.map(\.reference))
+    }
+
     /// Replaces `availableDisplays` with the currently connected hardware screens (no stale/unplugged ghosts or fake mocks).
     func updateAvailableDisplays(_ connected: [DisplayReference]) {
         guard !connected.isEmpty else {
@@ -165,15 +270,29 @@ final class LayoutEditorViewModel {
     }
 
     /// When a monitor's localizedName changes after unplugging a sibling (e.g. "DELL P2419H (1)" -> "DELL P2419H" with the same UUID),
-    /// keep the layout's DisplayReference metadata in sync without marking the editor dirty if only the OS suffix changed.
+    /// keep the layout's DisplayReference metadata and spatial role in sync without marking the editor dirty if only OS metadata changed.
     private func syncDraftDisplayNamesWithConnected() {
         let wasClean = (draft == savedBaseline)
+        let liveRoles = DisplayGeometry.rolesByDisplayID(for: connectedDisplays)
+        let roleByUUID: [String: DisplayRole] = Dictionary(
+            connectedDisplays.compactMap { display in
+                guard let uuid = display.reference.displayUUID, !uuid.isEmpty,
+                      let role = liveRoles[display.id] ?? display.reference.role else {
+                    return nil
+                }
+                return (uuid, role)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         for profile in SetupProfile.allCases {
             let desired = draft.resolvedTargetDisplay(for: profile)
             if let uuid = desired.displayUUID, !uuid.isEmpty,
-               let liveMatch = availableDisplays.first(where: { $0.displayUUID == uuid }),
-               liveMatch != desired {
-                draft.setTargetDisplay(liveMatch, for: profile)
+               let liveMatch = availableDisplays.first(where: { $0.displayUUID == uuid }) {
+                let enriched = liveMatch.withRole(liveMatch.role ?? roleByUUID[uuid])
+                if enriched != desired {
+                    draft.setTargetDisplay(enriched, for: profile)
+                }
             }
         }
         if wasClean {
@@ -181,15 +300,35 @@ final class LayoutEditorViewModel {
         }
     }
 
+    private func enrichedDisplayReference(_ display: DisplayReference) -> DisplayReference {
+        guard display.role == nil, !connectedDisplays.isEmpty else { return display }
+        let liveRoles = DisplayGeometry.rolesByDisplayID(for: connectedDisplays)
+        if let matched = DisplayGeometry.matchDisplayWithDetails(
+            display,
+            in: connectedDisplays,
+            allowRoleFallback: false
+        )?.display,
+           let role = liveRoles[matched.id] {
+            return display.withRole(role)
+        }
+        return display
+    }
+
     func markSaved(_ saved: SavedLayout) {
         draft = saved
         savedBaseline = saved
+        undoStack.removeAll()
+        redoStack.removeAll()
+        isCapturingInteractiveDrag = false
         errorBanner = nil
         statusBanner = "Saved '\(saved.name)' to ~/.config/coffer"
     }
 
     func revertUnsavedChanges() {
         draft = savedBaseline
+        undoStack.removeAll()
+        redoStack.removeAll()
+        isCapturingInteractiveDrag = false
         selectedZoneID = draft.zones.first?.id
         errorBanner = nil
         statusBanner = "Reverted unsaved changes"
@@ -202,11 +341,20 @@ final class LayoutEditorViewModel {
         draft.updatedAt = Date()
     }
 
+    func setModeID(_ modeID: String?) {
+        guard draft.modeID != modeID else { return }
+        draft.modeID = modeID
+        draft.updatedAt = Date()
+    }
+
     func updateTargetDisplayForActiveProfile(_ display: DisplayReference) {
-        guard draft.resolvedTargetDisplay(for: activeSetupProfile) != display else {
+        let enriched = enrichedDisplayReference(display)
+        guard draft.resolvedTargetDisplay(for: activeSetupProfile) != enriched
+            || draft.setupDisplays != nil else {
             return
         }
-        draft.setTargetDisplay(display, for: activeSetupProfile)
+        draft.targetDisplay = enriched
+        draft.setupDisplays = nil
         draft.updatedAt = Date()
     }
 
@@ -225,6 +373,7 @@ final class LayoutEditorViewModel {
     func toggleSelectedZoneScreenBlocked() {
         guard let id = selectedZone?.id,
               let idx = draft.zones.firstIndex(where: { $0.id == id }) else { return }
+        recordDraftUndoCheckpoint()
         draft.zones[idx].isScreenBlocked.toggle()
         draft.updatedAt = Date()
     }
@@ -241,27 +390,10 @@ final class LayoutEditorViewModel {
         draft.updatedAt = Date()
     }
 
-    func setFocusModeBinding(_ mode: FocusModeKind) {
-        var rule = draft.focusSchedule ?? FocusScheduleRule()
-        rule.focusMode = mode
-        if mode == .work || mode == .deepWork {
-            rule.preferredSetupProfile = rule.preferredSetupProfile ?? .work
-        }
-        draft.focusSchedule = rule
-        draft.updatedAt = Date()
-    }
-
     func setScheduledHours(start: Int?, end: Int?) {
         var rule = draft.focusSchedule ?? FocusScheduleRule()
         rule.startHour = start
         rule.endHour = end
-        draft.focusSchedule = rule
-        draft.updatedAt = Date()
-    }
-
-    func setAutoShieldOnFocus(_ enabled: Bool) {
-        var rule = draft.focusSchedule ?? FocusScheduleRule()
-        rule.autoShieldOnFocus = enabled
         draft.focusSchedule = rule
         draft.updatedAt = Date()
     }
@@ -295,7 +427,10 @@ final class LayoutEditorViewModel {
     }
 
     func addZone() {
-        if let createdID = ZonePartitionEngine.addZone(in: &draft, preferredZoneID: selectedZone?.id) {
+        var next = draft
+        if let createdID = ZonePartitionEngine.addZone(in: &next, preferredZoneID: selectedZone?.id) {
+            recordDraftUndoCheckpoint()
+            draft = next
             selectedZoneID = createdID
             draft.updatedAt = Date()
             errorBanner = nil
@@ -306,7 +441,10 @@ final class LayoutEditorViewModel {
 
     func splitSelectedZone(axis: SplitAxis) {
         guard let zoneID = selectedZone?.id else { return }
-        if let createdID = ZonePartitionEngine.splitZone(in: &draft, zoneID: zoneID, axis: axis) {
+        var next = draft
+        if let createdID = ZonePartitionEngine.splitZone(in: &next, zoneID: zoneID, axis: axis) {
+            recordDraftUndoCheckpoint()
+            draft = next
             selectedZoneID = createdID
             draft.updatedAt = Date()
             errorBanner = nil
@@ -317,7 +455,10 @@ final class LayoutEditorViewModel {
 
     func nudgeSelectedZoneEdge(_ edge: ZoneEdge, delta: Double) {
         guard let zoneID = selectedZone?.id else { return }
-        if ZonePartitionEngine.nudgeEdge(in: &draft, zoneID: zoneID, edge: edge, delta: delta) {
+        var next = draft
+        if ZonePartitionEngine.nudgeEdge(in: &next, zoneID: zoneID, edge: edge, delta: delta) {
+            recordDraftUndoCheckpoint()
+            draft = next
             draft.updatedAt = Date()
             errorBanner = nil
         } else {
@@ -352,7 +493,10 @@ final class LayoutEditorViewModel {
         let centerY = removedZone.rect.y + removedZone.rect.height * 0.5
         let wasSelected = (selectedZone?.id == zoneID)
 
-        if ZonePartitionEngine.removeZone(in: &draft, zoneID: zoneID) {
+        var next = draft
+        if ZonePartitionEngine.removeZone(in: &next, zoneID: zoneID) {
+            recordDraftUndoCheckpoint()
+            draft = next
             if wasSelected || selectedZone == nil {
                 if let absorber = draft.zones.first(where: { z in
                     z.rect.minX - 1e-4 <= centerX && centerX <= z.rect.maxX + 1e-4 &&
@@ -422,6 +566,7 @@ final class LayoutEditorViewModel {
     }
 
     func applyPreset(_ preset: LayoutPreset) {
+        recordDraftUndoCheckpoint()
         ZonePartitionEngine.applyPreset(preset, to: &draft)
         selectedZoneID = draft.zones.first?.id
         draft.updatedAt = Date()
@@ -437,6 +582,7 @@ final class LayoutEditorViewModel {
     }
 
     func assignApp(_ app: AssignedApp, toZone zoneID: String, advanceSelectionToNextUnassigned: Bool = false) {
+        recordDraftUndoCheckpoint()
         ZonePartitionEngine.assignApp(app, toZone: zoneID, in: &draft)
         if advanceSelectionToNextUnassigned,
            let nextUnassigned = draft.zones.first(where: { z in
@@ -463,6 +609,7 @@ final class LayoutEditorViewModel {
         if let sourceZone = ZonePartitionEngine.assignedZone(forApp: trimmed, in: draft),
            sourceZone.id != zoneID,
            ZonePartitionEngine.assignedApp(forZone: zoneID, in: draft) != nil {
+            recordDraftUndoCheckpoint()
             ZonePartitionEngine.swapAssignments(firstZoneID: sourceZone.id, secondZoneID: zoneID, in: &draft)
             selectedZoneID = zoneID
             draft.updatedAt = Date()
@@ -478,7 +625,10 @@ final class LayoutEditorViewModel {
     }
 
     func rotateZoneAppsClockwise() {
-        if ZonePartitionEngine.rotateAssignmentsClockwise(in: &draft) {
+        var next = draft
+        if ZonePartitionEngine.rotateAssignmentsClockwise(in: &next) {
+            recordDraftUndoCheckpoint()
+            draft = next
             draft.updatedAt = Date()
             statusBanner = "Rotated app assignments clockwise across zones"
             errorBanner = nil
@@ -488,12 +638,16 @@ final class LayoutEditorViewModel {
     }
 
     func clearAssignmentInSelectedZone() {
-        guard let zoneID = selectedZone?.id else { return }
+        guard let zoneID = selectedZone?.id,
+              ZonePartitionEngine.assignedApp(forZone: zoneID, in: draft) != nil else { return }
+        recordDraftUndoCheckpoint()
         ZonePartitionEngine.clearAssignment(inZone: zoneID, in: &draft)
         draft.updatedAt = Date()
     }
 
     func unassignApp(bundleIdentifier: String) {
+        guard ZonePartitionEngine.assignedZone(forApp: bundleIdentifier, in: draft) != nil else { return }
+        recordDraftUndoCheckpoint()
         ZonePartitionEngine.unassignApp(bundleIdentifier: bundleIdentifier, in: &draft)
         draft.updatedAt = Date()
     }

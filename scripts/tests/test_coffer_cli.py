@@ -69,11 +69,11 @@ class BuildUrlTests(unittest.TestCase):
         with self.assertRaises(self.cli.UsageError):
             self.cli.build_url(["shield", "maybe"])
 
-    def test_focus_modes(self):
-        self.assertEqual(query_of(self.cli.build_url(["focus"])[0]), {"mode": "work"})
-        self.assertEqual(query_of(self.cli.build_url(["focus", "deep-work"])[0]), {"mode": "deep-work"})
+    def test_focus_command_removed(self):
         with self.assertRaises(self.cli.UsageError):
-            self.cli.build_url(["focus", "party"])
+            self.cli.build_url(["focus"])
+        with self.assertRaises(self.cli.UsageError):
+            self.cli.build_url(["focus", "work"])
 
     def test_span_rotate_undo(self):
         self.assertEqual(self.cli.build_url(["span"])[0], "coffer://span")

@@ -19,6 +19,7 @@ enum ConfigStoreError: Error, Equatable, LocalizedError, Sendable {
     case duplicateLayoutName(String)
     case layoutNotFound(String)
     case invalidImportNameCollision(String)
+    case unreadableConfigOnDisk
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +29,8 @@ enum ConfigStoreError: Error, Equatable, LocalizedError, Sendable {
             return "Layout '\(id)' was not found."
         case .invalidImportNameCollision(let name):
             return "Cannot import layout '\(name)' because a layout with that name already exists."
+        case .unreadableConfigOnDisk:
+            return "Coffer could not read its config on disk, so it will not save over it. Fix or remove the invalid layout file, then reopen Coffer."
         }
     }
 }
@@ -90,7 +93,7 @@ final class CofferConfigStore {
 
         if !fileManager.fileExists(atPath: configFileURL.path) {
             let initialLayouts: [SavedLayout] = seedStarterLayouts
-                ? [.starterTwoColumn(), .starterThreeZone()]
+                ? Self.bundledStarterLayouts()
                 : []
             let initialConfig = CofferConfig(layoutOrder: initialLayouts.map(\.id))
             let snapshot = CofferLibrarySnapshot(
@@ -108,6 +111,28 @@ final class CofferConfigStore {
         lastObservedSignature = try computeDiskSignature()
         try writeBackup(snapshot)
         return snapshot
+    }
+
+    /// Sample workspaces bundled with the app (the same files the site offers for download)
+    /// that a fresh install starts with.
+    static let starterSampleNames = ["research", "inbox"]
+
+    /// Decodes the bundled starter samples. Falls back to the blank starters if any is missing or invalid,
+    /// so a fresh install always has something to edit.
+    static func bundledStarterLayouts(bundle: Bundle = .main, now: Date = Date()) -> [SavedLayout] {
+        let decoded: [SavedLayout] = starterSampleNames.compactMap { name in
+            guard let url = bundle.url(forResource: "\(name).coffer", withExtension: "json"),
+                  let data = try? Data(contentsOf: url),
+                  let document = try? JSONDecoder().decode(PortableLayoutDocument.self, from: data) else {
+                return nil
+            }
+            let layout = document.toSavedLayout(id: UUID().uuidString.lowercased(), now: now)
+            return (try? LayoutValidator.validate(layout)) == nil ? nil : layout
+        }
+        guard decoded.count == starterSampleNames.count else {
+            return [.starterTwoColumn(), .starterThreeZone()]
+        }
+        return decoded
     }
 
     // MARK: - Reload external edits
@@ -254,9 +279,14 @@ final class CofferConfigStore {
 
     // MARK: - Standalone export / import (schema ready in Phase 1)
 
-    func encodeExportedLayout(_ layout: SavedLayout, exportedAt: Date = Date()) throws -> Data {
+    func encodeExportedLayout(
+        _ layout: SavedLayout,
+        connectedDisplays: [ConnectedDisplay] = [],
+        exportedAt: Date = Date()
+    ) throws -> Data {
         try LayoutValidator.validate(layout)
-        let doc = ExportedLayoutDocument(exportedAt: exportedAt, layout: layout)
+        let portable = layout.sanitizedForExport(enrichingRolesFrom: connectedDisplays)
+        let doc = PortableLayoutDocument(from: portable)
         return try Self.makeEncoder().encode(doc)
     }
 
@@ -276,8 +306,11 @@ final class CofferConfigStore {
                 throw LayoutValidationError.unsupportedSchemaVersion(wrapped.schemaVersion)
             }
             importedLayout = wrapped.layout
+        } else if let rawSaved = try? decoder.decode(SavedLayout.self, from: migrated) {
+            importedLayout = rawSaved
         } else {
-            importedLayout = try decoder.decode(SavedLayout.self, from: migrated)
+            let portable = try decoder.decode(PortableLayoutDocument.self, from: migrated)
+            importedLayout = portable.toSavedLayout(id: newID, now: now)
         }
 
         var candidate = importedLayout
@@ -288,8 +321,38 @@ final class CofferConfigStore {
         candidate.createdAt = now
         candidate.updatedAt = now
 
-        if current.layouts.contains(where: { $0.name.caseInsensitiveCompare(candidate.name) == .orderedSame }) {
-            throw ConfigStoreError.invalidImportNameCollision(candidate.name)
+        let trimmedName = candidate.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            candidate.name = trimmedName
+        }
+
+        if current.layouts.contains(where: {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(trimmedName) == .orderedSame
+        }) {
+            throw ConfigStoreError.invalidImportNameCollision(trimmedName.isEmpty ? candidate.name : trimmedName)
+        }
+
+        if let shortcut = candidate.shortcut {
+            let existingBindings: [(owner: String, chord: String)] = [
+                ("Toggle Editor", current.config.shortcuts.toggleEditor.chord),
+                ("Undo", current.config.shortcuts.resolvedUndoChord),
+                ("Screen Blocking", current.config.shortcuts.resolvedScreenBlockChord),
+            ]
+            + QuickPlacement.allCases.map { ("Snap \($0.shortLabel)", $0.chord) }
+            + current.layouts.compactMap { existing in
+                existing.shortcut.map { (existing.name, $0.chord) }
+            }
+
+            if ShortcutValidator.validate(
+                chord: shortcut.chord,
+                ownerName: candidate.name,
+                existingBindings: existingBindings,
+                ignoreMatchingOwnerName: false
+            ) != nil {
+                candidate.shortcut = nil
+            } else {
+                candidate.shortcut = KeyboardShortcutBinding(chord: ShortcutValidator.normalize(shortcut.chord))
+            }
         }
 
         return try saveLayout(candidate, in: current)
@@ -334,7 +397,7 @@ final class CofferConfigStore {
             try LayoutValidator.validate(layout)
 
             guard seenIDs.insert(layout.id).inserted else {
-                throw LayoutValidationError.duplicateZoneID(layout.id)
+                throw LayoutValidationError.duplicateLayoutID(layout.id)
             }
             let lowerName = layout.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard seenNames.insert(lowerName).inserted else {
@@ -353,6 +416,10 @@ final class CofferConfigStore {
     }
 
     private func persistSnapshot(_ snapshot: CofferLibrarySnapshot, removingLayoutIDs: Set<String> = []) throws {
+        // A config that exists but never loaded is the user's data: an in-memory fallback must not overwrite it.
+        if lastKnownGood == nil, fileManager.fileExists(atPath: configFileURL.path) {
+            throw ConfigStoreError.unreadableConfigOnDisk
+        }
         try ensureDirectoryStructure()
         try LayoutValidator.validateConfig(snapshot.config)
         var names = Set<String>()

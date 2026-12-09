@@ -551,12 +551,16 @@ enum ZonePartitionEngine {
 
     static func applyPreset(_ preset: LayoutPreset, to layout: inout SavedLayout) {
         let newZones = preset.makeZones()
-        // Preserve assignments in matching order where possible.
-        let previousApps = layout.assignments.map(\.app)
+        let orderByID = Dictionary(uniqueKeysWithValues: layout.zones.map { ($0.id, $0.order) })
+        let previousAssignments = layout.assignments.sorted {
+            (orderByID[$0.zoneID] ?? Int.max) < (orderByID[$1.zoneID] ?? Int.max)
+        }
         layout.zones = newZones
         var preserved: [AppAssignment] = []
-        for (idx, app) in previousApps.enumerated() where idx < newZones.count {
-            preserved.append(AppAssignment(zoneID: newZones[idx].id, app: app))
+        for (idx, prior) in previousAssignments.enumerated() where idx < newZones.count {
+            var updated = prior
+            updated.zoneID = newZones[idx].id
+            preserved.append(updated)
         }
         layout.assignments = preserved
     }

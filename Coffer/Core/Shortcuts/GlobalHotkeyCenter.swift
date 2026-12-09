@@ -99,10 +99,19 @@ enum GlobalHotkeyPlan {
 /// Registers `RegisterEventHotKey` chords so they fire while Coffer is in the background.
 @MainActor
 final class GlobalHotkeyCenter {
-    private var eventHandler: EventHandlerRef?
-    private var hotKeyRefs: [EventHotKeyRef] = []
+    nonisolated(unsafe) private var eventHandler: EventHandlerRef?
+    nonisolated(unsafe) private var hotKeyRefs: [EventHotKeyRef] = []
     private var actions: [UInt32: GlobalHotkeyPlan.Kind] = [:]
     private var perform: ((GlobalHotkeyPlan.Kind) -> Void)?
+
+    deinit {
+        for ref in hotKeyRefs {
+            UnregisterEventHotKey(ref)
+        }
+        if let eventHandler {
+            RemoveEventHandler(eventHandler)
+        }
+    }
 
     /// Installs the current plan. Returns human-readable chords that Carbon rejected.
     @discardableResult
@@ -120,7 +129,7 @@ final class GlobalHotkeyCenter {
                 failures.append(item.chord)
                 continue
             }
-            var hotKeyID = EventHotKeyID(signature: GlobalHotkeyPlan.signature, id: item.id)
+            let hotKeyID = EventHotKeyID(signature: GlobalHotkeyPlan.signature, id: item.id)
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(
                 spec.keyCode,

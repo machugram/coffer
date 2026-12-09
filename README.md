@@ -36,6 +36,7 @@ Coffer/
 CofferTests/           XCTest unit tests
 scripts/               coffer CLI, coffer-mcp server, build and packaging scripts
 site/                  Static marketing site (Cloudflare Pages)
+site/workspaces/       Sample workspaces offered on the site (.coffer.json)
 ```
 
 ## Window manager and agent desk
@@ -46,6 +47,22 @@ site/                  Static marketing site (Cloudflare Pages)
 | Agent desk | `CofferAgent` | Adds MCP placement (`coffer_build_screen`, tether, stage, AirPlay, titled windows) |
 
 Both are MIT licensed and free to build and run.
+
+## Sample workspaces
+
+The site offers seven workspaces to import, kept in [site/workspaces](site/workspaces). Each one uses screen positions (`main`, `left`) rather than a display ID, so it fits any Mac. Research and Inbox are also bundled in the app: a fresh install starts with them.
+
+| File | Workspace |
+|---|---|
+| `research.coffer.json` | Safari on the left half, Preview and Notes stacked on the right (in the app) |
+| `inbox.coffer.json` | Mail, Calendar and Messages (in the app) |
+| `coding.coffer.json` | VS Code on the left 60%, Terminal and Safari stacked on the right |
+| `writing.coffer.json` | Pages beside Notes, with an 8pt gap |
+| `screen-share.coffer.json` | Safari to share, with Notes marked for the privacy shield |
+| `two-screens.coffer.json` | VS Code on the main screen, Safari and Terminal on the screen to its left |
+| `grid-2x2.coffer.json` | Four empty zones to fill in |
+
+To use one, open the editor's ⋯ menu, choose **Import .coffer.json…** and pick the file. Coffer gives it a new ID and renames it if the name is taken. Change the apps on the canvas afterwards. Do not copy these files into `~/.config/coffer/layouts/`: that folder holds the full saved format, and a file in another format there stops the library from loading.
 
 ## Build from source
 

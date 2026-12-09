@@ -12,6 +12,13 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
             .appendingPathComponent("CofferPhase4To6Tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
         CofferCommandAuth.tokenFileURLOverride = tempRoot.appendingPathComponent("mcp.token")
+
+        // These tests assume a library of two blank starters with no apps. A fresh install now seeds
+        // Research and Inbox (with apps), so pre-seed the blank pair to keep each test's apps its own.
+        let seed = CofferConfigStore(preferredRootURL: tempRoot)
+        var library = try seed.loadOrBootstrap(seedStarterLayouts: false)
+        library = try seed.saveLayout(.starterTwoColumn(), in: library)
+        _ = try seed.saveLayout(.starterThreeZone(), in: library)
     }
 
     override func tearDownWithError() throws {
@@ -102,6 +109,204 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         state.cancelApplyPreflight()
         XCTAssertNil(state.activePreflightPlan)
         XCTAssertTrue(fake.movedFrames.isEmpty)
+
+        XCTAssertTrue(plan.needsHumanReview)
+    }
+
+    func testApplyOrReviewOpensPreflightWhenPlanNeedsChoiceAndAppliesWhenClean() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        var clean = SavedLayout.starterTwoColumn(
+            id: "clean",
+            name: "Clean",
+            display: fake.displays[0].reference
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: clean.zones[0].id,
+            in: &clean
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.finder", displayName: "Finder"),
+            toZone: clean.zones[1].id,
+            in: &clean
+        )
+        try state.saveLayout(clean)
+
+        fake.windows = [
+            DiscoveredWindow(
+                id: "safari-1",
+                processIdentifier: 10,
+                bundleIdentifier: "com.apple.Safari",
+                appDisplayName: "Safari",
+                disambiguationLabel: "Window 1",
+                frame: CGRect(x: 50, y: 50, width: 600, height: 500),
+                isFrontmostApp: true
+            ),
+            DiscoveredWindow(
+                id: "finder-1",
+                processIdentifier: 30,
+                bundleIdentifier: "com.apple.finder",
+                appDisplayName: "Finder",
+                disambiguationLabel: "Window 1",
+                frame: CGRect(x: 100, y: 100, width: 500, height: 400),
+                isFrontmostApp: false
+            ),
+        ]
+
+        let cleanReport = try XCTUnwrap(state.applyOrReviewLayout(clean, presentEditorForReview: false))
+        XCTAssertEqual(cleanReport.movedOutcomes.count, 2)
+        XCTAssertNil(state.activePreflightPlan)
+
+        var messy = SavedLayout.starterTwoColumn(
+            id: "messy",
+            name: "Messy",
+            display: fake.displays[0].reference
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"),
+            toZone: messy.zones[0].id,
+            in: &messy
+        )
+        try state.saveLayout(messy)
+
+        let messyReport = state.applyOrReviewLayout(messy, presentEditorForReview: false)
+        XCTAssertNil(messyReport)
+        let reviewPlan = try XCTUnwrap(state.activePreflightPlan)
+        XCTAssertTrue(reviewPlan.needsHumanReview)
+        XCTAssertEqual(reviewPlan.missingApps.map(\.displayName), ["Notes"])
+    }
+
+    func testDisconnectedDisplayTriggersHumanReviewEvenWithPreselectedFallback() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        let disconnectedMonitor = DisplayReference(
+            displayUUID: "unplugged-studio-display",
+            localizedName: "Studio Display",
+            pixelWidth: 5120,
+            pixelHeight: 2880,
+            scaleFactor: 2.0
+        )
+        var layout = SavedLayout.starterTwoColumn(
+            id: "desk-only",
+            name: "Desk Only",
+            display: disconnectedMonitor
+        )
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: layout.zones[0].id,
+            in: &layout
+        )
+        try state.saveLayout(layout)
+
+        fake.windows = [
+            DiscoveredWindow(
+                id: "safari-1",
+                processIdentifier: 10,
+                bundleIdentifier: "com.apple.Safari",
+                appDisplayName: "Safari",
+                disambiguationLabel: "Window 1",
+                frame: CGRect(x: 50, y: 50, width: 600, height: 500),
+                isFrontmostApp: true
+            ),
+        ]
+
+        // Apply must open review instead of silently dumping windows onto the connected built-in display.
+        let report = state.applyOrReviewLayout(layout, presentEditorForReview: false)
+        XCTAssertNil(report)
+        let plan = try XCTUnwrap(state.activePreflightPlan)
+        XCTAssertNil(plan.resolvedDisplay)
+        XCTAssertNotNil(plan.userSelectedFallbackDisplay)
+        XCTAssertTrue(plan.needsHumanReview)
+        XCTAssertTrue(fake.movedFrames.isEmpty)
+    }
+
+    func testQuickPlacementRecordsSingleStepUndo() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        let originalFrame = CGRect(x: 120, y: 90, width: 700, height: 520)
+        let safariWindow = DiscoveredWindow(
+            id: "safari-1",
+            processIdentifier: 10,
+            bundleIdentifier: "com.apple.Safari",
+            appDisplayName: "Safari",
+            disambiguationLabel: "Window 1",
+            frame: originalFrame,
+            isFrontmostApp: true
+        )
+        fake.windows = [safariWindow]
+        fake.focusedWindow = safariWindow
+
+        let outcome = state.performQuickPlacement(.leftHalf)
+        XCTAssertTrue(outcome.isSuccess)
+        XCTAssertTrue(state.canUndoLastApply)
+
+        let undoReport = try XCTUnwrap(state.undoLastLayoutApplication())
+        XCTAssertEqual(undoReport.restoredCount, 1)
+        XCTAssertEqual(fake.movedFrames["safari-1"], originalFrame)
+    }
+
+    func testEditorCanvasDraftUndoRedoDividerSnapAndShortcutGlyphs() throws {
+        let vm = LayoutEditorViewModel(initialLayout: .starterTwoColumn())
+        XCTAssertFalse(vm.canUndoDraftEdit)
+        XCTAssertFalse(vm.canRedoDraftEdit)
+
+        let initialZoneCount = vm.draft.zones.count
+        vm.splitSelectedZone(axis: .horizontal)
+        XCTAssertEqual(vm.draft.zones.count, initialZoneCount + 1)
+        XCTAssertTrue(vm.canUndoDraftEdit)
+
+        XCTAssertTrue(vm.undoDraftEdit())
+        XCTAssertEqual(vm.draft.zones.count, initialZoneCount)
+        XCTAssertTrue(vm.canRedoDraftEdit)
+
+        XCTAssertTrue(vm.redoDraftEdit())
+        XCTAssertEqual(vm.draft.zones.count, initialZoneCount + 1)
+
+        // Magnetic detents snap near 0.50 and 0.25 unless bypassSnap (Option) is true.
+        XCTAssertEqual(LayoutEditorViewModel.snappedDividerPosition(0.508), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(LayoutEditorViewModel.snappedDividerPosition(0.244), 0.25, accuracy: 1e-6)
+        XCTAssertEqual(LayoutEditorViewModel.snappedDividerPosition(0.508, bypassSnap: true), 0.508, accuracy: 1e-6)
+
+        // Shortcut symbol formatting for native macOS UI display.
+        XCTAssertEqual(ShortcutValidator.displaySymbolString(for: "opt+cmd+1"), "⌥⌘1")
+        XCTAssertEqual(ShortcutValidator.displaySymbolString(for: "ctrl+opt+left"), "⌃⌥←")
+    }
+
+    func testFirstRunWalkthroughComesBeforeGuidedSetupAndSkipCompletesOnboarding() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        XCTAssertFalse(state.library.config.preferences.hasCompletedEditorWalkthrough)
+        XCTAssertFalse(state.library.config.preferences.hasCompletedGuidedOnboarding)
+
+        // Starting first-run shows the walkthrough first, not Guided Setup.
+        state.beginFirstRunSetup()
+        XCTAssertTrue(state.isShowingEditorWalkthrough)
+        XCTAssertFalse(state.isShowingGuidedSetupSheet)
+
+        // Finishing the walkthrough hands off cleanly to Guided Setup.
+        state.completeEditorWalkthrough(skipped: false)
+        XCTAssertFalse(state.isShowingEditorWalkthrough)
+        XCTAssertTrue(state.library.config.preferences.hasCompletedEditorWalkthrough)
+        XCTAssertTrue(state.isShowingGuidedSetupSheet)
+
+        // On a fresh install, skipping the walkthrough completes both flags without opening Guided Setup.
+        let freshRoot = tempRoot.appendingPathComponent("fresh-skip", isDirectory: true)
+        let freshState = AppState(configStore: CofferConfigStore(preferredRootURL: freshRoot), windowManager: fake)
+        freshState.isShowingEditorWalkthrough = true
+        freshState.completeEditorWalkthrough(skipped: true)
+        XCTAssertFalse(freshState.isShowingEditorWalkthrough)
+        XCTAssertFalse(freshState.isShowingGuidedSetupSheet)
+        XCTAssertTrue(freshState.library.config.preferences.hasCompletedEditorWalkthrough)
+        XCTAssertTrue(freshState.library.config.preferences.hasCompletedGuidedOnboarding)
     }
 
     func testConfirmPreflightAppliesSelectedAmbiguousWindowAndUndoRestoresPriorGeometry() throws {
@@ -570,11 +775,9 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
 
         var workLayout = SavedLayout.starterTwoColumn(id: "work-rig", name: "Work Rig", display: fake.displays[1].reference)
         workLayout.focusSchedule = FocusScheduleRule(
-            focusMode: .work,
             startHour: 9,
             endHour: 17,
-            preferredSetupProfile: .work,
-            autoShieldOnFocus: false
+            preferredSetupProfile: .work
         )
         ZonePartitionEngine.assignApp(
             AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
@@ -584,11 +787,9 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
 
         var nightLayout = SavedLayout.starterTwoColumn(id: "night-rig", name: "Night Coding", display: fake.displays[0].reference)
         nightLayout.focusSchedule = FocusScheduleRule(
-            focusMode: .deepWork,
             startHour: 21,
             endHour: 3,
-            preferredSetupProfile: .regular,
-            autoShieldOnFocus: false
+            preferredSetupProfile: .regular
         )
         ZonePartitionEngine.assignApp(
             AssignedApp(bundleIdentifier: "md.obsidian", displayName: "Obsidian"),
@@ -605,12 +806,18 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         ]
 
         // 1) Time-of-day matching (including overnight 21:00 -> 03:00 window)
-        XCTAssertEqual(state.recommendedLayout(forHour: 10, focusMode: FocusModeKind.none)?.id, "work-rig")
-        XCTAssertEqual(state.recommendedLayout(forHour: 23, focusMode: FocusModeKind.none)?.id, "night-rig")
-        XCTAssertEqual(state.recommendedLayout(forHour: 1, focusMode: FocusModeKind.none)?.id, "night-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 10)?.id, "work-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 23)?.id, "night-rig")
+        XCTAssertEqual(state.recommendedLayout(forHour: 1)?.id, "night-rig")
 
-        // 2) Triggering `coffer://focus?mode=work` switches SetupProfile to `.work` and applies `work-rig` on the Ultrawide display
-        XCTAssertTrue(CofferURLCommandRouter.handle(try commandURL("coffer://focus?mode=work"), appState: state))
+        // 2) Applying via macOS Focus Filter switches SetupProfile to `.work` and applies `work-rig` on the Ultrawide display
+        let report = state.applySystemFocusFilter(
+            workspaceID: "work-rig",
+            setupProfile: nil,
+            shieldOtherDisplays: false,
+            launchMissingApps: false
+        )
+        XCTAssertNotNil(report)
         XCTAssertEqual(state.activeSetupProfile, .work)
         XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 1512, y: 0, width: 1720, height: 1415))
     }
@@ -799,6 +1006,223 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         _ = state.applyAllScreensForActiveSetup()
 
         XCTAssertEqual(fake.launchedApps.map(\.bundleIdentifier), ["com.apple.Safari"])
+    }
+
+    func testAllDisplaysPlanHonorsPinnedDefaultOverListOrderAndDoesNotHijackOtherScreen() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+        state.launchWaitTimeout = 2
+
+        var leftFirst = SavedLayout.starterTwoColumn(id: "left-first", name: "Left First", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"), toZone: "zone-left", in: &leftFirst)
+
+        var leftSecond = SavedLayout.starterTwoColumn(id: "left-second", name: "Left Second", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal"), toZone: "zone-left", in: &leftSecond)
+
+        var rightOnly = SavedLayout.starterTwoColumn(id: "right-only", name: "Right Only", display: fake.displays[1].reference)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"), toZone: "zone-left", in: &rightOnly)
+
+        try state.saveLayout(leftFirst)
+        try state.saveLayout(leftSecond)
+        try state.saveLayout(rightOnly)
+        fake.windows = []
+
+        let defaultPlan = state.allDisplaysPlan()
+        XCTAssertTrue(defaultPlan.isReadyForMultiDisplay)
+        XCTAssertEqual(defaultPlan.coveredDisplayCount, 2)
+        XCTAssertEqual(defaultPlan.assignments.first(where: { $0.display.id == fake.displays[0].id })?.layout.id, "left-first")
+        XCTAssertEqual(defaultPlan.assignments.first(where: { $0.display.id == fake.displays[0].id })?.isPinnedDefault, false)
+        XCTAssertEqual(defaultPlan.assignments.first(where: { $0.display.id == fake.displays[1].id })?.layout.id, "right-only")
+        XCTAssertEqual(defaultPlan.assignments.first(where: { $0.display.id == fake.displays[1].id })?.isPinnedDefault, false)
+        XCTAssertTrue(defaultPlan.singleLineMappingSummary.contains(fake.displays[0].reference.localizedName))
+        XCTAssertTrue(defaultPlan.singleLineMappingSummary.contains(fake.displays[1].reference.localizedName))
+        XCTAssertTrue(defaultPlan.singleLineMappingSummary.contains("Left First"))
+        XCTAssertTrue(defaultPlan.singleLineMappingSummary.contains("Right Only"))
+
+        state.togglePinnedAllDisplaysDefault(for: leftSecond)
+        XCTAssertTrue(state.isPinnedAllDisplaysDefault(leftSecond))
+        XCTAssertFalse(state.isPinnedAllDisplaysDefault(leftFirst))
+
+        let pinnedPlan = state.allDisplaysPlan()
+        XCTAssertEqual(pinnedPlan.coveredDisplayCount, 2)
+        XCTAssertEqual(pinnedPlan.assignments.first(where: { $0.display.id == fake.displays[0].id })?.layout.id, "left-second")
+        XCTAssertEqual(pinnedPlan.assignments.first(where: { $0.display.id == fake.displays[0].id })?.isPinnedDefault, true)
+        XCTAssertEqual(pinnedPlan.assignments.first(where: { $0.display.id == fake.displays[1].id })?.layout.id, "right-only")
+        XCTAssertEqual(pinnedPlan.assignments.first(where: { $0.display.id == fake.displays[1].id })?.isPinnedDefault, false)
+
+        _ = try XCTUnwrap(state.applyAllScreensForActiveSetup())
+        XCTAssertEqual(Set(fake.launchedApps.map(\.bundleIdentifier)), ["com.apple.Terminal", "com.apple.Notes"])
+
+        state.setActiveSetupProfile(.work)
+        XCTAssertFalse(state.isPinnedAllDisplaysDefault(leftSecond))
+
+        let encodedPrefs = try JSONEncoder().encode(state.library.config.preferences)
+        let decodedPrefs = try JSONDecoder().decode(CofferPreferences.self, from: encodedPrefs)
+        XCTAssertEqual(decodedPrefs.defaultAllDisplaysLayoutIDs, state.library.config.preferences.defaultAllDisplaysLayoutIDs)
+
+        let legacyJSON = Data(#"{"softFocusByDefault":false,"launchAtLogin":true,"activeSetupProfile":"work","hasCompletedGuidedOnboarding":true}"#.utf8)
+        let legacyDecoded = try JSONDecoder().decode(CofferPreferences.self, from: legacyJSON)
+        XCTAssertTrue(legacyDecoded.defaultAllDisplaysLayoutIDs.isEmpty)
+
+        state.setActiveSetupProfile(.regular)
+        state.selectLayout(id: "left-second")
+        state.deleteSelectedLayout()
+        XCTAssertFalse(state.library.config.preferences.defaultAllDisplaysLayoutIDs.values.contains("left-second"))
+    }
+
+    func testAllDisplaysPlanNotReadyWhenOnlyOneDisplayHasWorkspace() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        var single = SavedLayout.starterTwoColumn(id: "single-only", name: "Single Only", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"), toZone: "zone-left", in: &single)
+        try state.saveLayout(single)
+
+        let plan = state.allDisplaysPlan()
+        XCTAssertFalse(plan.isReadyForMultiDisplay)
+        XCTAssertEqual(plan.coveredDisplayCount, 1)
+        XCTAssertEqual(plan.uncoveredDisplays.count, 1)
+        XCTAssertTrue(plan.helpTooltip.contains("at least 2 connected displays"))
+    }
+
+    func testWorkspaceModesFilterVisibleLayoutsScopeApplyAllAndPersistCleanly() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+        state.launchWaitTimeout = 2
+
+        XCTAssertTrue(state.workspaceModes.isEmpty)
+        XCTAssertNil(state.activeWorkspaceModeID)
+        XCTAssertEqual(state.visibleLayouts, state.layouts)
+
+        let work = try XCTUnwrap(state.createWorkspaceMode(name: "Work", colorName: "blue"))
+        let personal = try XCTUnwrap(state.createWorkspaceMode(name: "Personal", colorName: "green"))
+        XCTAssertEqual(state.workspaceModes.count, 2)
+
+        var workLeft = SavedLayout.starterTwoColumn(id: "work-left", name: "Work Left", display: fake.displays[0].reference)
+        workLeft.modeID = work.id
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"), toZone: "zone-left", in: &workLeft)
+
+        var workRight = SavedLayout.starterTwoColumn(id: "work-right", name: "Work Right", display: fake.displays[1].reference)
+        workRight.modeID = work.id
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"), toZone: "zone-left", in: &workRight)
+
+        var personalLeft = SavedLayout.starterTwoColumn(id: "personal-left", name: "Personal Left", display: fake.displays[0].reference)
+        personalLeft.modeID = personal.id
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal"), toZone: "zone-left", in: &personalLeft)
+
+        try state.saveLayout(personalLeft)
+        try state.saveLayout(workLeft)
+        try state.saveLayout(workRight)
+        fake.windows = []
+
+        state.setActiveWorkspaceMode(work.id)
+        XCTAssertEqual(state.activeWorkspaceModeID, work.id)
+        XCTAssertEqual(Set(state.visibleLayouts.map(\.id)), ["work-left", "work-right"])
+
+        state.togglePinnedAllDisplaysDefault(for: workLeft)
+        XCTAssertTrue(state.isPinnedAllDisplaysDefault(workLeft))
+        XCTAssertTrue(state.library.config.preferences.defaultAllDisplaysLayoutIDs.keys.contains(where: { $0.contains("::mode:\(work.id)::") }))
+
+        let workPlan = state.allDisplaysPlan()
+        XCTAssertTrue(workPlan.isReadyForMultiDisplay)
+        XCTAssertEqual(workPlan.activeModeName, "Work")
+        XCTAssertEqual(Set(workPlan.chosenLayouts.map(\.id)), ["work-left", "work-right"])
+        XCTAssertTrue(workPlan.helpTooltip.contains("Work"))
+
+        _ = try XCTUnwrap(state.applyAllScreensForActiveSetup())
+        XCTAssertEqual(Set(fake.launchedApps.map(\.bundleIdentifier)), ["com.apple.Safari", "com.apple.Notes"])
+
+        state.createNewStarterLayout(name: "Work Extra")
+        XCTAssertEqual(state.selectedLayout?.name, "Work Extra")
+        XCTAssertEqual(state.selectedLayout?.modeID, work.id)
+
+        let encodedPrefs = try JSONEncoder().encode(state.library.config.preferences)
+        let decodedPrefs = try JSONDecoder().decode(CofferPreferences.self, from: encodedPrefs)
+        XCTAssertEqual(decodedPrefs.workspaceModes, state.workspaceModes)
+        XCTAssertEqual(decodedPrefs.activeWorkspaceModeID, work.id)
+
+        let legacyJSON = Data(#"{"softFocusByDefault":true,"launchAtLogin":false,"activeSetupProfile":"regular","hasCompletedGuidedOnboarding":true}"#.utf8)
+        let legacyDecoded = try JSONDecoder().decode(CofferPreferences.self, from: legacyJSON)
+        XCTAssertTrue(legacyDecoded.workspaceModes.isEmpty)
+        XCTAssertNil(legacyDecoded.activeWorkspaceModeID)
+
+        state.deleteWorkspaceMode(id: work.id)
+        XCTAssertNil(state.activeWorkspaceModeID)
+        XCTAssertFalse(state.workspaceModes.contains(where: { $0.id == work.id }))
+        XCTAssertTrue(state.layouts.contains(where: { $0.id == "work-left" && $0.modeID == nil }))
+        XCTAssertTrue(state.layouts.contains(where: { $0.id == "work-right" && $0.modeID == nil }))
+        XCTAssertFalse(state.library.config.preferences.defaultAllDisplaysLayoutIDs.keys.contains(where: { $0.contains("::mode:\(work.id)::") }))
+    }
+
+    func testApplicationShouldHandleReopenOpensEditor() {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let state = AppState(configStore: store, windowManager: FakeWindowManager())
+        let delegate = CofferAppDelegate(appState: state)
+
+        XCTAssertFalse(state.isEditorOpen)
+        let handled = delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
+
+        XCTAssertTrue(handled)
+        XCTAssertTrue(state.isEditorOpen)
+    }
+
+    func testReleaseUpdateCheckerVersionComparisonParsingAndThrottle() throws {
+        // 1. Semantic version comparisons.
+        XCTAssertTrue(ReleaseUpdateChecker.isNewerVersion("0.2.0", than: "0.1.0"))
+        XCTAssertTrue(ReleaseUpdateChecker.isNewerVersion("v0.10.0", than: "0.2.0"))
+        XCTAssertTrue(ReleaseUpdateChecker.isNewerVersion("1.0.0", than: "0.9.9"))
+        XCTAssertFalse(ReleaseUpdateChecker.isNewerVersion("0.2", than: "0.2.0"))
+        XCTAssertFalse(ReleaseUpdateChecker.isNewerVersion("0.1.0", than: "0.1.0"))
+        XCTAssertFalse(ReleaseUpdateChecker.isNewerVersion("0.1.0", than: "0.2.0"))
+        XCTAssertTrue(ReleaseUpdateChecker.isNewerVersion("0.2.0", than: "0.2.0-beta.1"))
+        XCTAssertFalse(ReleaseUpdateChecker.isNewerVersion("0.2.0-beta.1", than: "0.2.0"))
+        XCTAssertFalse(ReleaseUpdateChecker.isNewerVersion("not-a-version", than: "0.1.0"))
+
+        // 2a. Valid newer GitHub release JSON with .dmg asset.
+        let newerJSON = Data("""
+        {
+          "tag_name": "v0.2.0",
+          "html_url": "https://github.com/machugram/coffer/releases/tag/v0.2.0",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {
+              "name": "Coffer.dmg",
+              "browser_download_url": "https://github.com/machugram/coffer/releases/download/v0.2.0/Coffer.dmg"
+            }
+          ]
+        }
+        """.utf8)
+        let parsed = try XCTUnwrap(ReleaseUpdateChecker.parseLatestRelease(from: newerJSON, currentVersion: "0.1.0"))
+        XCTAssertEqual(parsed.version, "0.2.0")
+        XCTAssertEqual(parsed.displayTag, "v0.2.0")
+        XCTAssertEqual(parsed.releaseURL.absoluteString, "https://github.com/machugram/coffer/releases/tag/v0.2.0")
+        XCTAssertEqual(parsed.downloadURL?.absoluteString, "https://github.com/machugram/coffer/releases/download/v0.2.0/Coffer.dmg")
+
+        // 2b. Same or older version returns nil.
+        XCTAssertNil(try ReleaseUpdateChecker.parseLatestRelease(from: newerJSON, currentVersion: "0.2.0"))
+        XCTAssertNil(try ReleaseUpdateChecker.parseLatestRelease(from: newerJSON, currentVersion: "0.3.0"))
+
+        // 2c. Draft and prerelease payloads are ignored.
+        let draftJSON = Data(#"{"tag_name":"v0.2.0","html_url":"https://github.com/machugram/coffer/releases/tag/v0.2.0","draft":true,"prerelease":false}"#.utf8)
+        XCTAssertNil(try ReleaseUpdateChecker.parseLatestRelease(from: draftJSON, currentVersion: "0.1.0"))
+
+        let prereleaseJSON = Data(#"{"tag_name":"v0.2.0","html_url":"https://github.com/machugram/coffer/releases/tag/v0.2.0","draft":false,"prerelease":true}"#.utf8)
+        XCTAssertNil(try ReleaseUpdateChecker.parseLatestRelease(from: prereleaseJSON, currentVersion: "0.1.0"))
+
+        // 2d. Non-HTTPS html_url falls back safely to ProductIdentity.releasesPageURL.
+        let insecureURLJSON = Data(#"{"tag_name":"v0.2.0","html_url":"http://example.com/evil","draft":false,"prerelease":false}"#.utf8)
+        let safeFallback = try XCTUnwrap(ReleaseUpdateChecker.parseLatestRelease(from: insecureURLJSON, currentVersion: "0.1.0"))
+        XCTAssertEqual(safeFallback.releaseURL, ProductIdentity.releasesPageURL)
+
+        // 3. Automatic check throttling (nil -> true, 1h -> false, 25h -> true).
+        let now = Date()
+        XCTAssertTrue(ReleaseUpdateChecker.shouldPerformAutomaticCheck(lastCheck: nil, now: now))
+        XCTAssertFalse(ReleaseUpdateChecker.shouldPerformAutomaticCheck(lastCheck: now.addingTimeInterval(-3600), now: now))
+        XCTAssertTrue(ReleaseUpdateChecker.shouldPerformAutomaticCheck(lastCheck: now.addingTimeInterval(-25 * 3600), now: now))
     }
 
     func testMCPDiagnoseLayoutFitAndSnapshotAndCodify() throws {
@@ -1066,5 +1490,375 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
         XCTAssertEqual(editor?.modifiers, HotkeyChordParser.option | HotkeyChordParser.command)
         XCTAssertEqual(HotkeyChordParser.spec(for: "opt+cmd+z")?.keyCode, 0x06)
         XCTAssertNil(HotkeyChordParser.spec(for: "not-a-chord"))
+    }
+
+    func testSharedMultiMonitorSpanningLayoutResolvesEachSliceByRoleWithoutCollapsing() throws {
+        let fake = FakeWindowManager()
+        let bobMain = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "bob-main", localizedName: "MacBook Pro", pixelWidth: 3024, pixelHeight: 1964, scaleFactor: 2.0),
+            usableFrame: CGRect(x: 0, y: 25, width: 1512, height: 957),
+            fullFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        )
+        let bobRight = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "bob-right", localizedName: "LG 4K", pixelWidth: 3840, pixelHeight: 2160, scaleFactor: 2.0),
+            usableFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1055),
+            fullFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [bobMain, bobRight]
+        fake.windows = [
+            DiscoveredWindow(id: "safari-1", processIdentifier: 1, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: .zero, isFrontmostApp: true),
+            DiscoveredWindow(id: "notes-1", processIdentifier: 2, bundleIdentifier: "com.apple.Notes", appDisplayName: "Notes", disambiguationLabel: "Notes", frame: .zero, isFrontmostApp: false),
+        ]
+
+        let aliceMainRef = DisplayReference(displayUUID: "alice-main", localizedName: "Alice Mac", pixelWidth: 2560, pixelHeight: 1600, scaleFactor: 2.0, role: .main)
+        let aliceRightRef = DisplayReference(displayUUID: "alice-right", localizedName: "Alice Studio", pixelWidth: 5120, pixelHeight: 2880, scaleFactor: 2.0, role: .right(1))
+
+        var sharedLayout = SavedLayout.starterTwoColumn(id: "shared-span", name: "Shared Span", display: aliceMainRef)
+        // Parent remembered fallback should NOT hijack secondary slices.
+        sharedLayout.rememberedDisplayFallback = bobMain.reference
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"), toZone: "zone-left", in: &sharedLayout)
+        sharedLayout.secondaryScreenSlices = [
+            DisplayScreenSlice(
+                display: aliceRightRef,
+                zones: [LayoutZone(id: "right-full", label: "Notes", order: 0, rect: .fullScreen)],
+                assignments: [AppAssignment(zoneID: "right-full", app: AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"))]
+            ),
+        ]
+
+        let report = LayoutApplyCoordinator.executeSpanningLayouts(
+            [sharedLayout],
+            profile: .regular,
+            defaultSoftFocus: false,
+            windowManager: fake
+        )
+
+        XCTAssertTrue(report.failedOutcomes.isEmpty)
+        XCTAssertEqual(fake.movedFrames["safari-1"], CGRect(x: 0, y: 25, width: 756, height: 957))
+        XCTAssertEqual(fake.movedFrames["notes-1"], CGRect(x: 1512, y: 0, width: 1920, height: 1055))
+    }
+
+    func testSharedThreeScreenLayoutOnTwoScreenDeskReportsUnavailableForExtraSlice() throws {
+        let fake = FakeWindowManager()
+        let bobMain = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "bob-main", localizedName: "MacBook Pro", pixelWidth: 3024, pixelHeight: 1964, scaleFactor: 2.0),
+            usableFrame: CGRect(x: 0, y: 25, width: 1512, height: 957),
+            fullFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        )
+        let bobLeft = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "bob-left", localizedName: "Dell", pixelWidth: 1920, pixelHeight: 1080, scaleFactor: 1.0),
+            usableFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1055),
+            fullFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [bobMain, bobLeft]
+        fake.windows = [
+            DiscoveredWindow(id: "safari-1", processIdentifier: 1, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: .zero, isFrontmostApp: true),
+            DiscoveredWindow(id: "notes-1", processIdentifier: 2, bundleIdentifier: "com.apple.Notes", appDisplayName: "Notes", disambiguationLabel: "Notes", frame: .zero, isFrontmostApp: false),
+            DiscoveredWindow(id: "term-1", processIdentifier: 3, bundleIdentifier: "com.apple.Terminal", appDisplayName: "Terminal", disambiguationLabel: "Terminal", frame: .zero, isFrontmostApp: false),
+        ]
+
+        let aliceMainRef = DisplayReference(displayUUID: "a-m", localizedName: "Alice Main", pixelWidth: 2560, pixelHeight: 1600, scaleFactor: 2.0, role: .main)
+        let aliceLeft1Ref = DisplayReference(displayUUID: "a-l1", localizedName: "Alice Left 1", pixelWidth: 1920, pixelHeight: 1080, scaleFactor: 1.0, role: .left(1))
+        let aliceLeft2Ref = DisplayReference(displayUUID: "a-l2", localizedName: "Alice Left 2", pixelWidth: 1920, pixelHeight: 1080, scaleFactor: 1.0, role: .left(2))
+
+        var threeScreenLayout = SavedLayout(
+            id: "three-screen",
+            name: "Three Screen",
+            targetDisplay: aliceMainRef,
+            zones: [LayoutZone(id: "m-full", label: "Main", order: 0, rect: .fullScreen)],
+            assignments: [AppAssignment(zoneID: "m-full", app: AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"))],
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        threeScreenLayout.secondaryScreenSlices = [
+            DisplayScreenSlice(
+                display: aliceLeft1Ref,
+                zones: [LayoutZone(id: "l1-full", label: "Left 1", order: 0, rect: .fullScreen)],
+                assignments: [AppAssignment(zoneID: "l1-full", app: AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"))]
+            ),
+            DisplayScreenSlice(
+                display: aliceLeft2Ref,
+                zones: [LayoutZone(id: "l2-full", label: "Left 2", order: 0, rect: .fullScreen)],
+                assignments: [AppAssignment(zoneID: "l2-full", app: AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal"))]
+            ),
+        ]
+
+        let report = LayoutApplyCoordinator.executeSpanningLayouts(
+            [threeScreenLayout],
+            profile: .regular,
+            defaultSoftFocus: false,
+            windowManager: fake
+        )
+
+        XCTAssertEqual(fake.movedFrames["safari-1"], CGRect(x: 0, y: 25, width: 1512, height: 957))
+        XCTAssertEqual(fake.movedFrames["notes-1"], CGRect(x: -1920, y: 0, width: 1920, height: 1055))
+        XCTAssertNil(fake.movedFrames["term-1"])
+        XCTAssertEqual(report.failedOutcomes, [.displayUnavailable(aliceLeft2Ref)])
+    }
+
+    func testEditorViewModelResolvesSharedRoleWithoutUnpluggedWarning() throws {
+        let bobMain = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "bob-main", localizedName: "MacBook Pro", pixelWidth: 3024, pixelHeight: 1964, scaleFactor: 2.0),
+            usableFrame: CGRect(x: 0, y: 25, width: 1512, height: 957),
+            fullFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        )
+        let bobRight = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "bob-right", localizedName: "Dell 4K", pixelWidth: 3840, pixelHeight: 2160, scaleFactor: 2.0),
+            usableFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1055),
+            fullFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        )
+        let aliceRight = DisplayReference(
+            displayUUID: "alice-studio",
+            localizedName: "Studio Display",
+            pixelWidth: 5120,
+            pixelHeight: 2880,
+            scaleFactor: 2.0,
+            role: .right(1)
+        )
+        let shared = SavedLayout.starterTwoColumn(id: "shared-ed", name: "Shared Editor", display: aliceRight)
+
+        let editor = LayoutEditorViewModel(initialLayout: shared)
+        editor.updateConnectedDisplays([bobMain, bobRight])
+
+        XCTAssertEqual(editor.currentSetupDisplay, bobRight.reference)
+        XCTAssertEqual(editor.currentSetupDisplay.localizedName, "Dell 4K")
+        XCTAssertNil(editor.unpluggedTargetDisplayForActiveProfile)
+        XCTAssertEqual(editor.resolvedDisplayMatchMethodForActiveProfile, .role)
+        XCTAssertNotNil(editor.roleMatchedDisplayNoticeForActiveProfile)
+    }
+
+    func testReflowWithWindowGapPreservesGapBetweenClampedAndAdjacentZones() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let dell = ConnectedDisplay(
+            reference: DisplayReference(displayUUID: "dell-gap", localizedName: "Dell", pixelWidth: 1920, pixelHeight: 1080, scaleFactor: 1.0),
+            usableFrame: CGRect(x: 0, y: 0, width: 1920, height: 1050),
+            fullFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
+            appKitFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        )
+        fake.displays = [dell]
+        let state = AppState(configStore: store, windowManager: fake)
+
+        var layout = SavedLayout(
+            id: "gapped-reflow",
+            name: "Gapped Reflow",
+            targetDisplay: dell.reference,
+            windowGapPoints: 12,
+            zones: [
+                LayoutZone(id: "left", label: "Left", order: 0, rect: NormalizedRect(x: 0, y: 0, width: 0.25, height: 1)),
+                LayoutZone(id: "right", label: "Right", order: 1, rect: NormalizedRect(x: 0.25, y: 0, width: 0.75, height: 1)),
+            ],
+            assignments: [
+                AppAssignment(zoneID: "left", app: AssignedApp(bundleIdentifier: "dev.kdrag0n.MacVirt", displayName: "OrbStack")),
+                AppAssignment(zoneID: "right", app: AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari")),
+            ],
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        layout.windowGapPoints = 12
+        try state.saveLayout(layout)
+
+        fake.windows = [
+            DiscoveredWindow(id: "orb", processIdentifier: 1, bundleIdentifier: "dev.kdrag0n.MacVirt", appDisplayName: "OrbStack", disambiguationLabel: "OrbStack", frame: .zero, isFrontmostApp: false),
+            DiscoveredWindow(id: "saf", processIdentifier: 2, bundleIdentifier: "com.apple.Safari", appDisplayName: "Safari", disambiguationLabel: "Safari", frame: .zero, isFrontmostApp: true),
+        ]
+        fake.minimumWidthByWindowID["orb"] = 600
+
+        _ = state.applyLayoutImmediately(layout)
+
+        let orbFrame = try XCTUnwrap(fake.movedFrames["orb"])
+        let safFrame = try XCTUnwrap(fake.movedFrames["saf"])
+        // OrbStack clamps to 600px starting at x=12 (maxX=612). Safari must start at 612 + 12 = 624, preserving the 12pt gap!
+        XCTAssertEqual(orbFrame, CGRect(x: 12, y: 12, width: 600, height: 1026))
+        XCTAssertEqual(safFrame.minX, orbFrame.maxX + 12, accuracy: 0.5)
+        XCTAssertEqual(safFrame.maxX, 1908, accuracy: 0.5)
+    }
+
+    func testMultiWindowUndoRestoresDistinctWindowsWithoutColliding() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        let term1Orig = CGRect(x: 40, y: 40, width: 500, height: 400)
+        let term2Orig = CGRect(x: 700, y: 80, width: 520, height: 420)
+        // Use synthetic IDs that won't match after an artificial ID mutation simulation; verify claimedWindowIDs prevents collision.
+        let win1 = DiscoveredWindow(
+            id: "100-cg-10",
+            processIdentifier: 100,
+            bundleIdentifier: "com.apple.Terminal",
+            appDisplayName: "Terminal",
+            disambiguationLabel: "door",
+            frame: term1Orig,
+            isFrontmostApp: true
+        )
+        let win2 = DiscoveredWindow(
+            id: "100-cg-20",
+            processIdentifier: 100,
+            bundleIdentifier: "com.apple.Terminal",
+            appDisplayName: "Terminal",
+            disambiguationLabel: "api",
+            frame: term2Orig,
+            isFrontmostApp: false
+        )
+        fake.windows = [win1, win2]
+
+        let terminal = AssignedApp(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal")
+        var layout = SavedLayout.starterTwoColumn(id: "dual-term", name: "Dual Term", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(terminal, toZone: "zone-left", windowTitleHint: "door", in: &layout)
+        ZonePartitionEngine.assignApp(terminal, toZone: "zone-right", windowTitleHint: "api", in: &layout)
+        try state.saveLayout(layout)
+
+        _ = state.applyLayoutImmediately(layout)
+        // Simulate IDs falling back to PID-based lookup on undo.
+        fake.windows[0].id = "100-idx-0"
+        fake.windows[1].id = "100-idx-1"
+
+        let undoReport = try XCTUnwrap(state.undoLastLayoutApplication())
+        XCTAssertEqual(undoReport.restoredCount, 2)
+        XCTAssertEqual(fake.movedFrames["100-idx-0"], term1Orig)
+        XCTAssertEqual(fake.movedFrames["100-idx-1"], term2Orig)
+    }
+
+    func testSaveCurrentDraftRejectsSnapAndSameNamedBuiltInShortcutConflicts() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+
+        // 1) Conflicts with Quick Snap chord `ctrl+opt+u`
+        state.editor.updateLayoutName("My Layout")
+        state.editor.updateShortcutChord("ctrl+opt+u")
+        XCTAssertFalse(state.saveCurrentDraft())
+        XCTAssertNotNil(state.editor.errorBanner)
+
+        // 2) Naming the layout "Undo" must still reject the built-in Undo chord `opt+cmd+z`
+        state.editor.updateLayoutName("Undo")
+        state.editor.updateShortcutChord("opt+cmd+z")
+        XCTAssertFalse(state.saveCurrentDraft())
+        XCTAssertNotNil(state.editor.errorBanner)
+    }
+
+    func testURLRouterRejectsInvalidFocusModeAndEmptyShield() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        fake.displays = [fake.displays[0]] // single display, no blocked zones
+        let state = AppState(configStore: store, windowManager: fake)
+
+        // Assign all zones in a layout so there are no unassigned zones, blocked zones, or second displays.
+        var fullAssigned = SavedLayout.starterTwoColumn(id: "full", name: "Full", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"), toZone: "zone-left", in: &fullAssigned)
+        ZonePartitionEngine.assignApp(AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"), toZone: "zone-right", in: &fullAssigned)
+        try state.saveLayout(fullAssigned)
+        state.selectLayout(id: "full", forceDiscardUnsaved: true)
+        defer { state.deactivateScreenBlocking() }
+
+        CofferCommandAuth.tokenFileURLOverride = tempRoot.appendingPathComponent("mcp.token")
+        defer { CofferCommandAuth.tokenFileURLOverride = nil }
+        let token = CofferCommandAuth.ensureToken()
+
+        XCTAssertFalse(
+            CofferURLCommandRouter.handle(
+                try XCTUnwrap(URL(string: "coffer://focus?mode=not-a-mode&token=\(token)")),
+                appState: state
+            )
+        )
+        XCTAssertFalse(
+            CofferURLCommandRouter.handle(
+                try XCTUnwrap(URL(string: "coffer://shield?active=true&token=\(token)")),
+                appState: state
+            )
+        )
+    }
+
+    func testApplyLayoutImmediatelyLaunchesMissingAppsInSecondaryScreenSlices() throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+        state.launchWaitTimeout = 0
+
+        var layout = SavedLayout.starterTwoColumn(id: "span-launch", name: "Span Launch", display: fake.displays[0].reference)
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: "zone-left",
+            in: &layout
+        )
+        layout.secondaryScreenSlices = [
+            DisplayScreenSlice(
+                display: fake.displays[1].reference,
+                zones: [LayoutZone(id: "right-1", label: "Notes", order: 0, rect: .fullScreen)],
+                assignments: [AppAssignment(zoneID: "right-1", app: AssignedApp(bundleIdentifier: "com.apple.Notes", displayName: "Notes"))]
+            ),
+        ]
+
+        _ = state.applyLayoutImmediately(layout, launchMissingApps: true)
+        XCTAssertEqual(Set(fake.launchedApps.map(\.bundleIdentifier)), ["com.apple.Safari", "com.apple.Notes"])
+    }
+
+    func testSystemFocusFilterSyncAppliesWorkspaceAndClearsWhenFocusEnds() async throws {
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        let fake = FakeWindowManager()
+        let state = AppState(configStore: store, windowManager: fake)
+        defer {
+            state.deactivateScreenBlocking()
+            CofferFocusFilterRuntime.shared.appState = nil
+        }
+
+        var workLayout = SavedLayout.starterTwoColumn(id: "focus-work", name: "Focus Work", display: fake.displays[0].reference)
+        workLayout.setTargetDisplay(fake.displays[1].reference, for: .work)
+        workLayout.focusSchedule = FocusScheduleRule(preferredSetupProfile: .work)
+        ZonePartitionEngine.assignApp(
+            AssignedApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari"),
+            toZone: "zone-left",
+            in: &workLayout
+        )
+        try state.saveLayout(workLayout)
+
+        fake.windows = [
+            DiscoveredWindow(
+                id: "s1",
+                processIdentifier: 10,
+                bundleIdentifier: "com.apple.Safari",
+                appDisplayName: "Safari",
+                disambiguationLabel: "Safari",
+                frame: CGRect(x: 20, y: 40, width: 800, height: 600),
+                isFrontmostApp: true
+            ),
+        ]
+
+        // 1) macOS Focus turns on with explicit workspaceID, setupProfile: .work, shieldOtherDisplays: true
+        let report = state.applySystemFocusFilter(
+            workspaceID: "focus-work",
+            setupProfile: .work,
+            shieldOtherDisplays: true,
+            launchMissingApps: false
+        )
+        XCTAssertNotNil(report)
+        XCTAssertEqual(state.activeSetupProfile, .work)
+        XCTAssertEqual(state.activeSystemFocusWorkspaceID, "focus-work")
+        XCTAssertEqual(state.activeFocusFilterSummary, "Focus Work")
+        XCTAssertEqual(state.recommendedLayout()?.id, "focus-work")
+        XCTAssertEqual(fake.movedFrames["s1"], CGRect(x: 1512, y: 0, width: 1720, height: 1415))
+        XCTAssertTrue(state.isScreenBlockingActive)
+
+        // 2) macOS Focus turns off (workspaceID: nil) -> clears state and shields
+        let cleared = state.applySystemFocusFilter(
+            workspaceID: nil,
+            setupProfile: nil,
+            shieldOtherDisplays: false,
+            launchMissingApps: true
+        )
+        XCTAssertNil(cleared)
+        XCTAssertNil(state.activeSystemFocusWorkspaceID)
+        XCTAssertNil(state.activeFocusFilterSummary)
+        XCTAssertFalse(state.isScreenBlockingActive)
+
+        // 3) WorkspaceEntityQuery exposes saved workspaces to System Settings Focus Filters
+        CofferFocusFilterRuntime.shared.appState = state
+        let suggested = try await WorkspaceEntityQuery().suggestedEntities()
+        XCTAssertTrue(suggested.contains(where: { $0.id == "focus-work" && $0.name == "Focus Work" }))
     }
 }

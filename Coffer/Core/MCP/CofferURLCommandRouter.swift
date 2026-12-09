@@ -248,24 +248,19 @@ enum CofferURLCommandRouter {
         case "shield":
             if let activeStr = param("active")?.lowercased() {
                 if activeStr == "true" || activeStr == "1" {
-                    appState.activateScreenBlocking()
+                    return appState.activateScreenBlocking()
                 } else {
                     appState.deactivateScreenBlocking()
+                    return true
                 }
             } else {
-                appState.toggleScreenBlocking()
+                if appState.isScreenBlockingActive {
+                    appState.deactivateScreenBlocking()
+                    return true
+                } else {
+                    return appState.activateScreenBlocking()
+                }
             }
-            return true
-
-        case "focus":
-            let rawMode = param("mode") ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            let mode = FocusModeKind(rawValue: rawMode.lowercased()) ?? .none
-            let autoApply: Bool = {
-                guard let applyParam = param("apply")?.lowercased() else { return true }
-                return applyParam == "true" || applyParam == "1"
-            }()
-            _ = appState.activateFocusMode(mode, autoApply: autoApply)
-            return true
 
         case "undo":
             guard let report = appState.undoLastLayoutApplication() else {

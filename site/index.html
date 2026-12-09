@@ -793,7 +793,7 @@
         </div>
         <div class="topology-bar">
           <span class="topology-tag">Screens</span>
-          <div id="scr-0" class="screen-chip active" onclick="selectScreen(0)">
+          <div id="scr-0" class="screen-chip" onclick="selectScreen(0)">
             <b>DELL P2419H (2)</b>
             <small>1920×1080 · X −3840</small>
           </div>
@@ -801,7 +801,7 @@
             <b>DELL P2419H (1)</b>
             <small>1920×1080 · X −1920</small>
           </div>
-          <div id="scr-2" class="screen-chip" onclick="selectScreen(2)">
+          <div id="scr-2" class="screen-chip active" onclick="selectScreen(2)">
             <b>Built-in Retina</b>
             <small>3024×1964 · X 0</small>
           </div>
@@ -813,8 +813,8 @@
         <div class="workbench">
           <div class="canvas-column">
             <div class="display-menubar">
-              <span id="menubar-screen-label">DELL P2419H (2) · Regular</span>
-              <span id="menubar-coords" class="mono">1920×1050 usable</span>
+              <span id="menubar-screen-label">Built-in Retina Display · Regular</span>
+              <span id="menubar-coords" class="mono">3024×1900 usable</span>
             </div>
             <div id="usable-stage" class="display-usable">
               <div id="node-left" class="zone-node">
@@ -895,8 +895,8 @@
           <p>Cover a zone or a whole display for privacy without quitting anything underneath.</p>
         </div>
         <div class="feature-item">
-          <h3>Focus modes</h3>
-          <p>Bind a workspace to Work, Deep Work, Do Not Disturb, Personal or Evening, with a time of day. Starting a mode applies it, switches the desk, and can raise the shield.</p>
+          <h3>macOS Focus</h3>
+          <p>Add Coffer as a Focus filter and pick a workspace. Turning that Focus on applies it and can shield the other screens. A workspace can also follow a time of day.</p>
         </div>
         <div class="feature-item">
           <h3>Capture what you have</h3>
@@ -942,15 +942,15 @@
 
     <section class="feature">
       <h2>One layout, two desks.</h2>
-      <p>Regular follows the MacBook. Work follows the Dell, matched by display UUID after macOS renames the panel.</p>
+      <p>Regular is the MacBook screen alone. Work spans the MacBook and both Dells, each matched by display UUID after macOS renames the panels.</p>
       <div class="frame displays">
         <div class="monitor">
           <b>Regular</b>
-          <small>MacBook · on the road</small>
+          <small>MacBook · built-in only</small>
         </div>
         <div class="monitor on">
           <b>Work</b>
-          <small>DELL P2419H · hardware UUID</small>
+          <small>MacBook + 2 × DELL P2419H · hardware UUID</small>
         </div>
       </div>
     </section>
@@ -973,10 +973,30 @@
   "name": "tria",
   "schemaVersion": 1,
   "zones": [
-    { "id": "zone-left", "app": "OrbStack", "rect": { "x": 0, "width": 0.25 } },
-    { "id": "zone-right", "app": "Safari", "rect": { "x": 0.65, "width": 0.35 } }
+    { "id": "zone-left", "label": "Left", "rect": { "x": 0, "y": 0, "width": 0.25, "height": 1 } },
+    { "id": "zone-right", "label": "Right", "rect": { "x": 0.65, "y": 0, "width": 0.35, "height": 1 } }
+  ],
+  "assignments": [
+    { "zoneID": "zone-left", "app": { "bundleIdentifier": "dev.kdrag0n.MacVirt", "displayName": "OrbStack" } },
+    { "zoneID": "zone-right", "app": { "bundleIdentifier": "com.apple.Safari", "displayName": "Safari" } }
   ]
 }</pre>
+      </div>
+    </section>
+
+    <section class="feature" id="samples">
+      <h2>Start from a sample.</h2>
+      <p>Seven workspaces to import. Each one matches screens by position, not by a display ID, so it fits any Mac. Research and Inbox also come with the app on first launch. Download a file, then choose Import .coffer.json… from the editor's ⋯ menu and swap in your own apps.</p>
+      <div class="frame">
+        <ol class="steps">
+          <li><a href="workspaces/research.coffer.json" download>Research</a> <em>— Safari, Preview and Notes</em></li>
+          <li><a href="workspaces/inbox.coffer.json" download>Inbox</a> <em>— Mail, Calendar and Messages</em></li>
+          <li><a href="workspaces/coding.coffer.json" download>Coding</a> <em>— VS Code, Terminal and Safari</em></li>
+          <li><a href="workspaces/writing.coffer.json" download>Writing</a> <em>— Pages beside Notes</em></li>
+          <li><a href="workspaces/screen-share.coffer.json" download>Screen share</a> <em>— Safari to share, Notes behind a shield</em></li>
+          <li><a href="workspaces/two-screens.coffer.json" download>Two screens</a> <em>— VS Code on main, Safari and Terminal to the left</em></li>
+          <li><a href="workspaces/grid-2x2.coffer.json" download>Grid 2x2</a> <em>— four empty zones</em></li>
+        </ol>
       </div>
     </section>
 
@@ -1048,7 +1068,7 @@
       <p>Coffer 0.1.1 for macOS 14 or later, Apple silicon and Intel. The disk image is a notarized Developer ID build. Open it and move Coffer to Applications. On first launch, allow Coffer under System Settings → Privacy & Security → Accessibility.</p>
       <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
       <p>The window manager and the agent desk both run from that app. No license file. The same app builds from the repo.</p>
-      <pre>xcodegen generate
+      <pre>scripts/generate-xcodeproj.sh
 xcodebuild -scheme Coffer -destination 'platform=macOS' test
 open build/DerivedData/Build/Products/Debug/Coffer.app
 
@@ -1085,7 +1105,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
 
     const studio = {
       profile: 'regular',
-      screenIdx: 0,
+      screenIdx: 2,
       leftSplit: 0.25,
       rightSplit: 0.65,
       clampSim: false,
@@ -1102,7 +1122,7 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
       studio.profile = p;
       document.getElementById('prof-regular').classList.toggle('active', p === 'regular');
       document.getElementById('prof-work').classList.toggle('active', p === 'work');
-      selectScreen(p === 'regular' ? 0 : 2);
+      selectScreen(p === 'regular' ? 2 : 0);
     }
 
     function selectScreen(idx) {
@@ -1181,14 +1201,20 @@ xcodebuild -scheme CofferAgent -configuration Agent -destination 'platform=macOS
         name: "tria",
         schemaVersion: 1,
         setupDisplays: {
-          regularDisplay: { localizedName: studio.screens[0].name, displayUUID: studio.screens[0].uuid },
-          workDisplay: { localizedName: studio.screens[2].name, displayUUID: studio.screens[2].uuid }
+          regularDisplay: { localizedName: studio.screens[2].name, displayUUID: studio.screens[2].uuid },
+          workDisplay: { localizedName: studio.screens[0].name, displayUUID: studio.screens[0].uuid }
         },
         zones: [
-          { id: "zone-left", app: "OrbStack", rect: { x: 0, y: 0, width: Number(studio.leftSplit.toFixed(2)), height: 1.0 } },
-          { id: "zone-3", app: "Obsidian", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
-          { id: "zone-4", app: "Finder", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0.5, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
-          { id: "zone-right", app: "Safari", isScreenBlocked: studio.shieldRight, rect: { x: Number(studio.rightSplit.toFixed(2)), y: 0, width: Number((1 - studio.rightSplit).toFixed(2)), height: 1.0 } }
+          { id: "zone-left", label: "Left", rect: { x: 0, y: 0, width: Number(studio.leftSplit.toFixed(2)), height: 1.0 } },
+          { id: "zone-3", label: "Zone 3", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
+          { id: "zone-4", label: "Zone 4", rect: { x: Number(studio.leftSplit.toFixed(2)), y: 0.5, width: Number((studio.rightSplit - studio.leftSplit).toFixed(2)), height: 0.5 } },
+          { id: "zone-right", label: "Right", isScreenBlocked: studio.shieldRight, rect: { x: Number(studio.rightSplit.toFixed(2)), y: 0, width: Number((1 - studio.rightSplit).toFixed(2)), height: 1.0 } }
+        ],
+        assignments: [
+          { zoneID: "zone-left", app: { bundleIdentifier: "dev.kdrag0n.MacVirt", displayName: "OrbStack" } },
+          { zoneID: "zone-3", app: { bundleIdentifier: "md.obsidian", displayName: "Obsidian" } },
+          { zoneID: "zone-4", app: { bundleIdentifier: "com.apple.finder", displayName: "Finder" } },
+          { zoneID: "zone-right", app: { bundleIdentifier: "com.apple.Safari", displayName: "Safari" } }
         ]
       };
       document.getElementById('live-json').textContent = JSON.stringify(jsonObj, null, 2);
