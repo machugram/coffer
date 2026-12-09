@@ -19,6 +19,7 @@ enum ConfigStoreError: Error, Equatable, LocalizedError, Sendable {
     case duplicateLayoutName(String)
     case layoutNotFound(String)
     case invalidImportNameCollision(String)
+    case unreadableConfigOnDisk
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +29,8 @@ enum ConfigStoreError: Error, Equatable, LocalizedError, Sendable {
             return "Layout '\(id)' was not found."
         case .invalidImportNameCollision(let name):
             return "Cannot import layout '\(name)' because a layout with that name already exists."
+        case .unreadableConfigOnDisk:
+            return "Coffer could not read its config on disk, so it will not save over it. Fix or remove the invalid layout file, then reopen Coffer."
         }
     }
 }
@@ -391,6 +394,10 @@ final class CofferConfigStore {
     }
 
     private func persistSnapshot(_ snapshot: CofferLibrarySnapshot, removingLayoutIDs: Set<String> = []) throws {
+        // A config that exists but never loaded is the user's data: an in-memory fallback must not overwrite it.
+        if lastKnownGood == nil, fileManager.fileExists(atPath: configFileURL.path) {
+            throw ConfigStoreError.unreadableConfigOnDisk
+        }
         try ensureDirectoryStructure()
         try LayoutValidator.validateConfig(snapshot.config)
         var names = Set<String>()

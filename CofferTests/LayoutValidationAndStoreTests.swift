@@ -332,6 +332,42 @@ final class LayoutValidationAndStoreTests: XCTestCase {
         }
     }
 
+    /// A config that fails to load must never be overwritten by the in-memory fallback library,
+    /// or each launch adds another starter layout and wipes `layoutOrder` and preferences.
+    func testUnreadableConfigOnDiskIsNeverOverwrittenByFallback() throws {
+        let seed = CofferConfigStore(preferredRootURL: tempRoot)
+        var snapshot = try seed.loadOrBootstrap(seedStarterLayouts: false)
+        snapshot = try seed.saveLayout(.starterThreeZone(id: "kept", name: "Main + stack"), in: snapshot)
+        let duplicate = try CofferConfigStore.makeEncoder()
+            .encode(SavedLayout.starterThreeZone(id: "stray", name: "Main + stack"))
+        try duplicate.write(to: seed.layoutsDirectoryURL.appendingPathComponent("stray.json"), options: [.atomic])
+        let configBefore = try Data(contentsOf: seed.configFileURL)
+
+        let relaunched = CofferConfigStore(preferredRootURL: tempRoot)
+        XCTAssertThrowsError(try relaunched.loadOrBootstrap())
+
+        let fallback = CofferLibrarySnapshot(
+            config: CofferConfig(),
+            layouts: [.starterThreeZone(id: "fallback")],
+            rootURL: relaunched.rootURL,
+            isUsingFallbackLocation: false
+        )
+        XCTAssertThrowsError(try relaunched.savePreferences(CofferPreferences(), in: fallback)) { error in
+            XCTAssertEqual(error as? ConfigStoreError, .unreadableConfigOnDisk)
+        }
+        XCTAssertEqual(try Data(contentsOf: relaunched.configFileURL), configBefore)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: relaunched.layoutsDirectoryURL.appendingPathComponent("fallback.json").path
+        ))
+
+        // Once the user fixes the files, a reload succeeds and saving works again.
+        try FileManager.default.removeItem(at: relaunched.layoutsDirectoryURL.appendingPathComponent("stray.json"))
+        guard case .reloaded(let repaired) = relaunched.reloadIfChangedOnDisk() else {
+            return XCTFail("Expected the repaired config to reload")
+        }
+        XCTAssertNoThrow(try relaunched.savePreferences(repaired.config.preferences, in: repaired))
+    }
+
     func testCleanPortableFormatHandWrittenImportAndLegacyCompatibility() throws {
         let store = CofferConfigStore(preferredRootURL: tempRoot)
         var snapshot = try store.loadOrBootstrap(seedStarterLayouts: false)

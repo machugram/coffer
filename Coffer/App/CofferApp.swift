@@ -20,7 +20,14 @@ final class CofferAppDelegate: NSObject, NSApplicationDelegate {
     let appState: AppState
 
     override init() {
-        self.appState = AppState()
+        // As the unit-test host, never read or write the user's real ~/.config/coffer.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("CofferTestHost-\(UUID().uuidString)", isDirectory: true)
+            self.appState = AppState(configStore: CofferConfigStore(preferredRootURL: scratch, fallbackRootURL: scratch))
+        } else {
+            self.appState = AppState()
+        }
         super.init()
     }
 

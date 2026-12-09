@@ -180,6 +180,7 @@ final class AppState {
             editorVM.updateConnectedDisplays(sortedConnected)
             self.editor = editorVM
             self.configDiagnosticMessage = "Config load error: \(error.localizedDescription)"
+            CofferLog.config.error("Config load failed; using an unsaved fallback layout: \(error.localizedDescription, privacy: .public)")
         }
 
         self.screenChangeObserver = NotificationCenter.default.addObserver(
