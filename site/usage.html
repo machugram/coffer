@@ -302,7 +302,9 @@ coffer undo</code></pre>
           </tbody>
         </table>
         <h3>Install the command</h3>
-        <p>The command and its manual page ship inside the app. A Homebrew cask links both for you, and then <code>man coffer</code> works straight away.</p>
+        <p>The command and its manual page ship inside the app. A Homebrew cask links both for you, and then <code>man coffer</code> works straight away:</p>
+        <pre><code>brew tap machugram/coffer https://github.com/machugram/coffer
+brew install --cask coffer</code></pre>
         <p>If you installed from the disk image, link them yourself once:</p>
         <pre><code>sudo mkdir -p /usr/local/bin /usr/local/share/man/man1
 sudo ln -s /Applications/Coffer.app/Contents/Resources/coffer /usr/local/bin/coffer

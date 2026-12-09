@@ -86,7 +86,7 @@ class DocsMatchCliTests(unittest.TestCase):
         project = (ROOT / "project.yml").read_text(encoding="utf-8")
         self.assertIn("path: scripts/coffer\n", project)
         self.assertIn("path: man/coffer.1\n", project)
-        for path in ("packaging/coffer.cask.rb",):
+        for path in ("Casks/coffer.rb",):
             cask = (ROOT / path).read_text(encoding="utf-8")
             self.assertIn('binary "#{appdir}/Coffer.app/Contents/Resources/coffer"', cask)
             self.assertIn('manpage "#{appdir}/Coffer.app/Contents/Resources/coffer.1"', cask)
