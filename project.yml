@@ -51,8 +51,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.coffer.macos
         INFOPLIST_FILE: Coffer/App/Info.plist
         GENERATE_INFOPLIST_FILE: false
-        MARKETING_VERSION: "0.1.3"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "0.1.4"
+        CURRENT_PROJECT_VERSION: "5"
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         CODE_SIGN_ENTITLEMENTS: Coffer/App/Coffer.entitlements
         # Defaults come from scripts/dev.sh. Forks: export
