@@ -93,7 +93,7 @@ final class CofferConfigStore {
 
         if !fileManager.fileExists(atPath: configFileURL.path) {
             let initialLayouts: [SavedLayout] = seedStarterLayouts
-                ? [.starterTwoColumn(), .starterThreeZone()]
+                ? Self.bundledStarterLayouts()
                 : []
             let initialConfig = CofferConfig(layoutOrder: initialLayouts.map(\.id))
             let snapshot = CofferLibrarySnapshot(
@@ -111,6 +111,28 @@ final class CofferConfigStore {
         lastObservedSignature = try computeDiskSignature()
         try writeBackup(snapshot)
         return snapshot
+    }
+
+    /// Sample workspaces bundled with the app (the same files the site offers for download)
+    /// that a fresh install starts with.
+    static let starterSampleNames = ["research", "inbox"]
+
+    /// Decodes the bundled starter samples. Falls back to the blank starters if any is missing or invalid,
+    /// so a fresh install always has something to edit.
+    static func bundledStarterLayouts(bundle: Bundle = .main, now: Date = Date()) -> [SavedLayout] {
+        let decoded: [SavedLayout] = starterSampleNames.compactMap { name in
+            guard let url = bundle.url(forResource: "\(name).coffer", withExtension: "json"),
+                  let data = try? Data(contentsOf: url),
+                  let document = try? JSONDecoder().decode(PortableLayoutDocument.self, from: data) else {
+                return nil
+            }
+            let layout = document.toSavedLayout(id: UUID().uuidString.lowercased(), now: now)
+            return (try? LayoutValidator.validate(layout)) == nil ? nil : layout
+        }
+        guard decoded.count == starterSampleNames.count else {
+            return [.starterTwoColumn(), .starterThreeZone()]
+        }
+        return decoded
     }
 
     // MARK: - Reload external edits

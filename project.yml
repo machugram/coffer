@@ -31,6 +31,13 @@ targets:
       - path: scripts/coffer-mcp-agent
         type: file
         buildPhase: resources
+      # First-launch starter workspaces, shared with the site's sample downloads.
+      - path: site/workspaces/research.coffer.json
+        type: file
+        buildPhase: resources
+      - path: site/workspaces/inbox.coffer.json
+        type: file
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Coffer

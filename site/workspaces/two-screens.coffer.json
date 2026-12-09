@@ -1,0 +1,16 @@
+{
+  "name": "Two screens",
+  "display": "main",
+  "zones": [
+    {"label": "Editor", "rect": [0, 0, 1, 1], "app": "Visual Studio Code", "bundleId": "com.microsoft.VSCode"}
+  ],
+  "extraDisplays": [
+    {
+      "display": "left",
+      "zones": [
+        {"label": "Docs", "rect": [0, 0, 0.5, 1], "app": "Safari", "bundleId": "com.apple.Safari"},
+        {"label": "Shell", "rect": [0.5, 0, 0.5, 1], "app": "Terminal", "bundleId": "com.apple.Terminal"}
+      ]
+    }
+  ]
+}

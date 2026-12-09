@@ -12,6 +12,13 @@ final class ApplyPreflightUndoAndShortcutTests: XCTestCase {
             .appendingPathComponent("CofferPhase4To6Tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
         CofferCommandAuth.tokenFileURLOverride = tempRoot.appendingPathComponent("mcp.token")
+
+        // These tests assume a library of two blank starters with no apps. A fresh install now seeds
+        // Research and Inbox (with apps), so pre-seed the blank pair to keep each test's apps its own.
+        let seed = CofferConfigStore(preferredRootURL: tempRoot)
+        var library = try seed.loadOrBootstrap(seedStarterLayouts: false)
+        library = try seed.saveLayout(.starterTwoColumn(), in: library)
+        _ = try seed.saveLayout(.starterThreeZone(), in: library)
     }
 
     override func tearDownWithError() throws {

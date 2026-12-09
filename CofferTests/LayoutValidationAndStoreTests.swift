@@ -442,4 +442,51 @@ final class LayoutValidationAndStoreTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(KeyboardShortcutBinding.self, from: Data("\"opt+cmd+d\"".utf8)).chord, "opt+cmd+d")
         XCTAssertEqual(try decoder.decode(KeyboardShortcutBinding.self, from: Data("{\"chord\":\"opt+cmd+d\"}".utf8)).chord, "opt+cmd+d")
     }
+
+    /// Every sample in `site/workspaces` must import cleanly into an empty library, keep its zones and apps,
+    /// and not collide with another sample's name, so people can import all of them at once.
+    func testExampleWorkspacesImportCleanly() throws {
+        let examples = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("site/workspaces", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasSuffix(".coffer.json") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertFalse(files.isEmpty, "No samples found in \(examples.path)")
+
+        let store = CofferConfigStore(preferredRootURL: tempRoot)
+        var library = try store.loadOrBootstrap(seedStarterLayouts: false)
+        for file in files {
+            let data = try Data(contentsOf: file)
+            let portable = try JSONDecoder().decode(PortableLayoutDocument.self, from: data)
+            let before = Set(library.layouts.map(\.id))
+            library = try store.importExportedLayout(from: data, in: library)
+            let imported = try XCTUnwrap(library.layouts.first { !before.contains($0.id) }, file.lastPathComponent)
+            XCTAssertEqual(imported.name, portable.name, file.lastPathComponent)
+            XCTAssertEqual(imported.zones.count, portable.zones.count, file.lastPathComponent)
+            XCTAssertEqual(imported.assignments.count, portable.zones.filter { $0.bundleId != nil }.count, file.lastPathComponent)
+            XCTAssertEqual(imported.secondaryScreenSlices?.count ?? 0, portable.extraDisplays?.count ?? 0, file.lastPathComponent)
+        }
+
+        let reloaded = try CofferConfigStore(preferredRootURL: tempRoot).loadOrBootstrap()
+        XCTAssertEqual(reloaded.layouts.count, files.count)
+    }
+
+    /// A fresh install starts with the Research and Inbox samples bundled in the app, apps included.
+    func testFreshInstallSeedsBundledResearchAndInbox() throws {
+        let seeded = CofferConfigStore.bundledStarterLayouts()
+        XCTAssertEqual(seeded.map(\.name), ["Research", "Inbox"])
+        XCTAssertEqual(seeded.map(\.assignments.count), [3, 3])
+
+        let snapshot = try CofferConfigStore(preferredRootURL: tempRoot).loadOrBootstrap()
+        XCTAssertEqual(snapshot.layouts.map(\.name), ["Research", "Inbox"])
+        XCTAssertEqual(Set(snapshot.layouts.map(\.id)).count, 2)
+    }
+
+    /// Missing bundled samples fall back to the blank starters instead of an empty library.
+    func testMissingBundledStartersFallBackToBlankStarters() {
+        let empty = Bundle(for: Self.self)
+        XCTAssertEqual(CofferConfigStore.bundledStarterLayouts(bundle: empty).map(\.name), ["Two columns", "Main + stack"])
+    }
 }
