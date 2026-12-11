@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Changelog — Coffer</title>
+  <meta name="description" content="What shipped in each Coffer release, from the first notarized build through 0.1.5." />
+  <link rel="canonical" href="https://coffer.magio.ie/changelog" />
+  <meta name="theme-color" id="theme-color" content="#2c2826" />
+  <link rel="stylesheet" href="https://fonts.bunny.net/css?family=geist:400,500,600" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('coffer-theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --background: #fff;
+      --foreground: #2c2826;
+      --muted: #fafaf9;
+      --muted-foreground: #756f6c;
+      --border: #eae8e6;
+      --primary: #413030;
+      --primary-foreground: #f3f2f1;
+      --secondary: #fafaf9;
+      --radius: 0.5rem;
+      --frame-radius: 0.75rem;
+      --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: light;
+    }
+
+    html.dark {
+      --background: #141110;
+      --foreground: #eae8e6;
+      --muted: #211e1c;
+      --muted-foreground: #a5a09c;
+      --border: #ffffff1a;
+      --primary: #f3f2f1;
+      --primary-foreground: #2c2826;
+      --secondary: #211e1c;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button, a { font-family: inherit; }
+    :focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+
+    .chrome {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--background);
+    }
+
+    .announce {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-height: 2.75rem;
+      padding: 0.4rem 1rem;
+      background: var(--foreground);
+      color: var(--background);
+      font-size: 0.875rem;
+      text-align: center;
+    }
+
+    header {
+      height: 3.5rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--background);
+    }
+
+    .bar {
+      max-width: 80rem;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand { font-weight: 600; letter-spacing: -0.02em; }
+
+    header nav {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    header nav a,
+    header nav button {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 0.875rem;
+      color: var(--foreground);
+      opacity: 0.7;
+      cursor: pointer;
+    }
+
+    header nav a:hover,
+    header nav button:hover,
+    header nav a[aria-current="page"] { opacity: 1; }
+
+    @media (max-width: 900px) {
+      header { height: auto; }
+      header .bar {
+        height: auto;
+        flex-wrap: wrap;
+        align-items: center;
+        padding-top: 0.7rem;
+        padding-bottom: 0.7rem;
+      }
+      header nav {
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        row-gap: 0.45rem;
+      }
+    }
+
+    main { flex: 1; padding: 4rem 1.25rem 4.5rem; }
+    .doc { max-width: 46rem; margin: 0 auto; }
+    .doc .wordmark { margin: 0 0 0.75rem; font-weight: 600; letter-spacing: -0.02em; }
+    .doc h1 { margin: 0; font-size: 2.25rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; }
+    .lede { margin: 1rem 0 0; color: var(--muted-foreground); line-height: 1.6; text-wrap: pretty; }
+    .nowrap { white-space: nowrap; }
+    .doc a:not(.btn) { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--border); }
+    .doc a:not(.btn):hover { text-decoration-color: var(--foreground); }
+    code { font-family: var(--font-mono); font-size: 0.85em; padding: 0.1rem 0.35rem; border: 1px solid var(--border); border-radius: 0.3rem; background: var(--muted); }
+
+    .release { margin-top: 2.75rem; scroll-margin-top: 7rem; }
+    .release-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .release h2 {
+      margin: 0;
+      font-size: 1.375rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .release time {
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .release ul { margin: 0; padding-left: 1.25rem; }
+    .release li { margin: 0.35rem 0; line-height: 1.65; text-wrap: pretty; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2.75rem; }
+    .btn { display: inline-flex; align-items: center; height: 2.25rem; padding: 0 0.9rem; border-radius: var(--radius); background: var(--primary); color: var(--primary-foreground); font-size: 0.8125rem; font-weight: 500; line-height: 1; text-decoration: none; }
+    .btn.quiet { background: var(--secondary); color: var(--foreground); border: 1px solid var(--border); }
+
+    footer {
+      background: var(--muted);
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+      padding: 4rem 1.25rem 3rem;
+    }
+
+    footer .bar {
+      max-width: 80rem;
+      height: auto;
+      padding: 0;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    footer a { color: var(--foreground); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="chrome">
+    <a class="announce" href="/#install">macOS 14 and later. Layouts stay on this Mac <span aria-hidden="true">→</span></a>
+    <header>
+      <div class="bar">
+        <a class="brand" href="/">Coffer</a>
+        <nav>
+          <a href="/#studio">Studio</a>
+          <a href="/#features">Features</a>
+          <a href="/usage">Usage</a>
+          <a href="/changelog" aria-current="page">Changelog</a>
+          <a href="/#install">Install</a>
+          <a href="https://github.com/machugram/coffer">GitHub</a>
+          <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
+        </nav>
+      </div>
+    </header>
+  </div>
+
+  <main>
+    <article class="doc">
+      <p class="wordmark">Coffer</p>
+      <h1>Changelog</h1>
+      <p class="lede">What shipped in each release. The app checks GitHub about once a day, and <strong class="nowrap">⋯ → Check for Updates…</strong> does the same check on demand.</p>
+
+      <section class="release" id="v0.1.5">
+        <div class="release-head">
+          <h2><a href="https://github.com/machugram/coffer/releases/tag/v0.1.5">0.1.5</a></h2>
+          <time datetime="2026-12-10">10 December 2026</time>
+        </div>
+        <ul>
+          <li>A workspace with a single zone puts that app in macOS full screen. A window that cannot go full screen fills the zone instead.</li>
+          <li><code>coffer import</code> adds a <code>.coffer.json</code> workspace from any path.</li>
+          <li>The <a href="/#samples">Focus sample</a> is on the site: Safari, Notes and Terminal.</li>
+        </ul>
+      </section>
+
+      <section class="release" id="v0.1.4">
+        <div class="release-head">
+          <h2><a href="https://github.com/machugram/coffer/releases/tag/v0.1.4">0.1.4</a></h2>
+          <time datetime="2026-12-09">9 December 2026</time>
+        </div>
+        <ul>
+          <li><strong>Update Now</strong> downloads the disk image, checks the published sha256, and replaces the app only when the new copy has the same bundle identifier and Developer ID team and passes Gatekeeper.</li>
+          <li>The copy has to be in <code>/Applications</code> or <code>~/Applications</code>. A development build, or a copy opened from the disk image, opens the release page instead.</li>
+        </ul>
+      </section>
+
+      <section class="release" id="v0.1.3">
+        <div class="release-head">
+          <h2><a href="https://github.com/machugram/coffer/releases/tag/v0.1.3">0.1.3</a></h2>
+          <time datetime="2026-12-09">9 December 2026</time>
+        </div>
+        <ul>
+          <li>The <code>coffer</code> command and its manual page ship inside the app. Homebrew links both. A disk image install can link them with the two <code>ln</code> commands in the <a href="/usage#cli">usage guide</a>.</li>
+          <li>The <a href="/usage">usage guide</a> covers install, workspaces, samples, modes, displays, Focus and the command line.</li>
+        </ul>
+      </section>
+
+      <section class="release" id="v0.1.2">
+        <div class="release-head">
+          <h2><a href="https://github.com/machugram/coffer/releases/tag/v0.1.2">0.1.2</a></h2>
+          <time datetime="2026-12-09">9 December 2026</time>
+        </div>
+        <ul>
+          <li>Workspace modes group workspaces, for example Personal and Work. They stay hidden until you create one.</li>
+          <li>A macOS Focus filter applies a chosen workspace when that Focus turns on, and can shield the other screens.</li>
+          <li><strong>Apply All Displays</strong> arranges every connected screen in one step. <code>coffer span</code> does the same from the command line.</li>
+          <li>A fresh install starts with Research and Inbox. Sample workspaces are on the site, and the editor imports them.</li>
+          <li>An unreadable config is left on disk. Coffer no longer writes the starter layout over it.</li>
+          <li>Animated resizes settle before neighboring zones are sized, so a window mid-animation does not shift the rest of the layout.</li>
+          <li>The menu bar popover has a Quit button.</li>
+        </ul>
+      </section>
+
+      <section class="release" id="v0.1.0">
+        <div class="release-head">
+          <h2><a href="https://github.com/machugram/coffer/releases/tag/v0.1.0">0.1.0</a></h2>
+          <time datetime="2026-12-01">1 December 2026</time>
+        </div>
+        <ul>
+          <li>First notarized release. Named workspaces on a gapless canvas. Apply previews the move, then one undo puts the windows back.</li>
+        </ul>
+      </section>
+
+      <div class="actions">
+        <a class="btn" href="https://pub-275ab62731d842efa46e3c315dee49ff.r2.dev/Coffer.dmg">Download for Mac</a>
+        <a class="btn quiet" href="https://github.com/machugram/coffer/releases">GitHub Releases</a>
+      </div>
+    </article>
+  </main>
+
+  <footer>
+    <div class="bar">
+      <span>Coffer · macOS 14+</span>
+      <span>No telemetry · on-demand Accessibility</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('theme-toggle');
+      var sync = function () {
+        var dark = document.documentElement.classList.contains('dark');
+        btn.textContent = dark ? 'Light' : 'Dark';
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+        var meta = document.getElementById('theme-color');
+        if (meta) meta.setAttribute('content', dark ? '#eae8e6' : '#2c2826');
+      };
+      sync();
+      btn.addEventListener('click', function () {
+        document.documentElement.classList.toggle('dark');
+        var dark = document.documentElement.classList.contains('dark');
+        try { localStorage.setItem('coffer-theme', dark ? 'dark' : 'light'); } catch (e) {}
+        sync();
+      });
+    })();
+  </script>
+</body>
+</html>

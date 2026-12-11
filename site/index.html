@@ -149,6 +149,23 @@
     header nav a:hover,
     header nav button:hover { opacity: 1; }
 
+    @media (max-width: 900px) {
+      header { height: auto; }
+      header .bar {
+        height: auto;
+        flex-wrap: wrap;
+        align-items: center;
+        padding-top: 0.7rem;
+        padding-bottom: 0.7rem;
+      }
+      header nav {
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        row-gap: 0.45rem;
+      }
+    }
+
     .hero {
       position: relative;
       isolation: isolate;
@@ -749,6 +766,7 @@
           <a href="#features">Features</a>
           <a href="#notes">Notes</a>
           <a href="/usage">Usage</a>
+          <a href="/changelog">Changelog</a>
           <a href="#pricing">Free</a>
           <a href="#install">Install</a>
           <a href="https://github.com/machugram/coffer">GitHub</a>
@@ -1047,7 +1065,7 @@ scripts/dev.sh test</pre>
   <footer>
     <div class="bar">
       <span>Coffer · macOS 14+</span>
-      <span>MIT licensed · <a href="https://github.com/machugram/coffer">Source on GitHub</a> · No telemetry</span>
+      <span>MIT licensed · <a href="https://github.com/machugram/coffer">Source on GitHub</a> · <a href="/changelog">Changelog</a> · No telemetry</span>
     </div>
   </footer>
 
