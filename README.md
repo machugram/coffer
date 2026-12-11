@@ -38,6 +38,7 @@ scripts/               coffer CLI, coffer-mcp server, build and packaging script
 site/                  Static marketing site (Cloudflare Pages)
 site/workspaces/       Sample workspaces offered on the site (.coffer.json)
 site/usage.html        Usage guide
+site/changelog.html    Release notes
 man/                   Manual page for the coffer command
 ```
 
@@ -142,7 +143,7 @@ From the disk image, link them once (`sudo mkdir -p /usr/local/bin /usr/local/sh
 
 ## Updates
 
-Coffer checks GitHub Releases about once a day, and on **⋯ → Check for Updates…**. A banner offers **Update Now**: it downloads the disk image, checks the published sha256, requires the new app to carry the same bundle identifier and Developer ID team as the running copy and to pass Gatekeeper, then swaps it in and reopens. Nothing is replaced unless every check passes. The copy has to be in `/Applications` or `~/Applications`; development builds and copies run from a disk image fall back to the release page. The code is [AppUpdateInstaller.swift](Coffer/Core/Updates/AppUpdateInstaller.swift).
+Coffer checks GitHub Releases about once a day, and on **⋯ → Check for Updates…**. A banner offers **Update Now**: it downloads the disk image, checks the published sha256, requires the new app to carry the same bundle identifier and Developer ID team as the running copy and to pass Gatekeeper, then swaps it in and reopens. Nothing is replaced unless every check passes. The copy has to be in `/Applications` or `~/Applications`; development builds and copies run from a disk image fall back to the release page. The code is [AppUpdateInstaller.swift](Coffer/Core/Updates/AppUpdateInstaller.swift). What each release changed is on the [changelog](https://coffer.magio.ie/changelog).
 
 ## Debugging
 

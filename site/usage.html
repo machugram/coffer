@@ -123,7 +123,25 @@
     }
 
     header nav a:hover,
-    header nav button:hover { opacity: 1; }
+    header nav button:hover,
+    header nav a[aria-current="page"] { opacity: 1; }
+
+    @media (max-width: 900px) {
+      header { height: auto; }
+      header .bar {
+        height: auto;
+        flex-wrap: wrap;
+        align-items: center;
+        padding-top: 0.7rem;
+        padding-bottom: 0.7rem;
+      }
+      header nav {
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        row-gap: 0.45rem;
+      }
+    }
 
     main { flex: 1; padding: 4rem 1.25rem 4.5rem; }
     .doc { max-width: 46rem; margin: 0 auto; }
@@ -183,6 +201,7 @@
           <a href="/#studio">Studio</a>
           <a href="/#features">Features</a>
           <a href="/usage" aria-current="page">Usage</a>
+          <a href="/changelog">Changelog</a>
           <a href="/#install">Install</a>
           <a href="https://github.com/machugram/coffer">GitHub</a>
           <button type="button" id="theme-toggle" aria-pressed="false">Dark</button>
@@ -271,6 +290,7 @@
         <p>Coffer checks for a new release about once a day, or when you choose <strong>⋯ → Check for Updates…</strong> in the editor. When one is available a banner appears in the popover and the editor with an <strong>Update Now</strong> button.</p>
         <p>Click it and Coffer downloads the disk image, checks the published checksum, confirms the new app is signed by the same developer and notarized, then replaces itself and reopens. If any check fails, nothing is replaced and the banner says why.</p>
         <p>Updating in place needs Coffer in your Applications folder. From a disk image, Downloads or a build folder, the banner opens the release page instead.</p>
+        <p>What each release changed is on the <a href="/changelog">changelog</a>.</p>
       </section>
 
       <section id="cli">
